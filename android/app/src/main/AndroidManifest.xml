@@ -26,6 +26,10 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Mantener presionado el ícono → «Enviar registro». -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/atajos_registro" />
         </activity>
 
         <!-- El teclado: ventanita abajo, encima de cualquier app -->
@@ -46,5 +50,19 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Burbuja flotante que mantiene la conexión con el PC del usuario para escribir en él desde el celular" />
         </service>
+
+        <!-- Registro (log) de la app: arranca solo con el proceso; se comparte desde el atajo del ícono. -->
+        <provider
+            android:name="com.davidsant7e.mago.registro.RegistroInicio"
+            android:authorities="${applicationId}.registro"
+            android:exported="false"
+            android:initOrder="1000" />
+        <activity
+            android:name="com.davidsant7e.mago.registro.EnviarRegistroActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

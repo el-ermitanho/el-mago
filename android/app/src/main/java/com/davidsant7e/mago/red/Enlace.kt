@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import com.davidsant7e.mago.registro.Registro
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.LinkedBlockingQueue
@@ -96,6 +97,7 @@ object Enlace {
         val almacen = Almacen(c)
         val pm = c.getSystemService(PowerManager::class.java)
         var espera = 1000L
+        var ultimoFallo: String? = null // para no repetir en el registro el mismo error en cada reintento
         while (!Thread.currentThread().isInterrupted && hayUsuarios()) {
             try {
                 // Pantalla apagada y teclado cerrado: no gastar batería.
@@ -110,6 +112,7 @@ object Enlace {
                 val s = try {
                     Red.abrir(c, red, pc, almacen, llave, null)
                 } catch (e: Red.Rechazo) {
+                    Registro.evento("CONEXION", "rechazo", "motivo" to e.motivo, "pc" to pc.nombre)
                     if (e.motivo == "no-emparejado" || e.motivo == "llave-invalida") {
                         almacen.llave = null
                         poner(Estado.NoEmparejado)
@@ -122,6 +125,8 @@ object Enlace {
                 cola.clear()
                 poner(Estado.Conectado(s.pcNombre, "", false))
                 Log.i(TAG, "Conectado a ${pc.ip}")
+                Registro.evento("CONEXION", "conectado", "pc" to s.pcNombre, "ip" to pc.ip)
+                ultimoFallo = null
                 val lector = Thread({ leer(s) }, "Mago-lector").apply { isDaemon = true; start() }
                 s.enviar(Protocolo.PING)
                 // Escribe lo que llegue a la cola; si no llega nada, hace ping para saber si el PC sigue ahí.
@@ -142,6 +147,10 @@ object Enlace {
                 sesion?.cerrar(); sesion = null
                 val pc = almacen.pc
                 Log.w(TAG, "Sin conexión: ${e.message}")
+                if (e.message != ultimoFallo) {
+                    Registro.error("CONEXION", e, "pc" to pc?.nombre, "reintento_ms" to espera)
+                    ultimoFallo = e.message
+                }
                 poner(Estado.Conectando(pc?.nombre ?: "PC", motivo(e)))
                 esperar(espera)
                 espera = (espera * 2).coerceAtMost(10_000L)

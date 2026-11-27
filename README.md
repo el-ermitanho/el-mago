@@ -41,7 +41,7 @@ Celular (Android)                         PC (Windows)
   - **Después de conectar, todo va cifrado y firmado** (AES-256 y HMAC-SHA256, con número de orden): nadie en el
     Wi-Fi puede leer lo que escribes ni meter teclas.
   - PC: llaves cifradas con DPAPI en `%APPDATA%\ElMago\config.json`. 5 códigos fallidos desde un mismo equipo = 1 minuto
-    bloqueado para ese equipo; máximo 3 conexiones por equipo.
+    bloqueado para ese equipo; máximo 3 conexiones por equipo y 5 segundos para autenticarse.
   - Celular: llave cifrada con el Android Keystore.
 - **Mensajes:** `texto`, `tecla` (enter, backspace, tab, esc, flechas, inicio, fin, supr, f1–f12),
   `combo` (ctrl/alt/shift/win + tecla), `edicion` y `ping`/`pong` (el PC contesta con la ventana activa).
@@ -60,7 +60,7 @@ Celular (Android)                         PC (Windows)
 
 ## Pruebas
 
-- Windows (mono): `cd windows/tests && mcs -langversion:5 -r:System.Web.Extensions.dll -r:System.Security.dll -r:System.Core.dll -out:p.exe ../src/Protocolo.cs ../src/Config.cs ../src/Servidor.cs ../src/Teclado.cs Pruebas.cs && mono p.exe` → 47 comprobaciones, con un servidor TCP real y teclado simulado (emparejar, código de un solo uso y con vencimiento, canal cifrado, mensajes repetidos/cambiados/en claro, freno y tope por IP).
+- Windows (mono): `cd windows/tests && mcs -langversion:5 -r:System.Web.Extensions.dll -r:System.Security.dll -r:System.Core.dll -out:p.exe ../src/Protocolo.cs ../src/Config.cs ../src/Servidor.cs ../src/Teclado.cs Pruebas.cs && mono p.exe` → 50 comprobaciones, con un servidor TCP real y teclado simulado (emparejar, código de un solo uso y con vencimiento, canal cifrado, mensajes repetidos/cambiados/en claro, freno y tope por IP, conexiones que gotean datos).
 - Android (JUnit): `ProtocoloTest` (10, incluidas 3000 ediciones al azar) y `CifraTest` (6, con los mismos vectores que Windows).
 - Cruce del canal: marcos cifrados en Kotlin se abren en C# y al revés.
 - Cruce: 2003 ediciones generadas por el código Kotlin y aplicadas por el traductor de C# dan el mismo texto.

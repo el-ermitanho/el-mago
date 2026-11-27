@@ -74,7 +74,8 @@ sequenceDiagram
 - **Mensajes dentro del canal:** `texto` (hasta 8000 caracteres), `tecla` (lista cerrada, hasta 200 repeticiones), `combo` (ctrl/alt/shift/win + tecla), `edicion` (← izq, ⌫ borrar, texto, → izq), `ping`/`pong`, `adios`.
 - **Canal:** cifrar y luego firmar; la firma se revisa antes de descifrar; el número `q` sube de uno en uno por dirección (un mensaje repetido, cambiado, reflejado o de otra conexión corta la sesión). Las llaves de sesión cambian en cada conexión.
 - **En vivo:** el celular compara el texto antes y después (`Protocolo.cambios`) y manda solo la diferencia.
-- **Límites del PC:** 8 conexiones en total y 3 por equipo, 96 KB por línea, 15 s para autenticarse, 45 s sin mensajes cierra; 5 códigos fallidos desde un equipo lo bloquean 60 s (solo a ese equipo).
+- **Límites del PC:** 16 conexiones en total y 3 por equipo; como mucho 6 sin autenticar (al llegar otra se cierra la más vieja); **5 s en total** para autenticarse y 2 KB por línea antes de hacerlo (96 KB después); 45 s sin mensajes cierra; 5 códigos fallidos desde un equipo lo bloquean 60 s (solo a ese equipo).
+- **Celular:** guarda la llave del protocolo 2 aparte y borra la del 1; un rechazo que llega antes de que el PC demuestre quién es no borra el emparejamiento, y su texto nunca se muestra tal cual.
 - **Versión 1:** el PC la rechaza con `version` y borra las llaves viejas al actualizarse.
 - Implementado igual en `windows/src/Protocolo.cs` (`Codigo`, `Cifra`, `Canal`) y `red/Seguridad.kt`, con los mismos vectores de prueba.
 

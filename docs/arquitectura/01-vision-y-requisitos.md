@@ -24,7 +24,7 @@ Escribir en el PC con el teclado del celular (incluido el dictado por voz): una 
 | **Fidelidad** | Tildes, ñ y emojis sin depender del idioma del teclado | `SendInput` con `KEYEVENTF_UNICODE` |
 | **Batería** | No gastar con la pantalla apagada | El celular suelta la conexión si la pantalla está apagada y el teclado cerrado |
 | **Instalación** | Sin instalar nada en el PC | Se compila con el `csc.exe` de .NET Framework que trae Windows |
-| **Robustez** | Mensajes malos no tumban el programa | Tope de 96 KB por línea, 8000 caracteres por texto, 200 repeticiones, 8 conexiones (3 por equipo) |
+| **Robustez** | Mensajes malos no tumban el programa | Tope de 96 KB por línea (2 KB antes de autenticarse), 8000 caracteres por texto, 200 repeticiones, 16 conexiones (3 por equipo), 5 s para autenticarse |
 
 ## Restricciones
 - Windows 10/11 con .NET Framework 4 (C# 5, sin librerías externas).

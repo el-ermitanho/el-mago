@@ -12,6 +12,8 @@ Celular (Android)                         PC (Windows)
               ◄── "Conectado · Escribiendo en: Bloc de notas" ──┘
 ```
 
+**Arquitectura:** visión, lineamientos, diagramas, amenazas, decisiones (ADR), riesgos y operación en [`docs/arquitectura/`](docs/arquitectura/README.md).
+
 ## Partes
 
 | Carpeta | Qué es | Cómo se usa |

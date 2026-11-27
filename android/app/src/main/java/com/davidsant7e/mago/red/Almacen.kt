@@ -39,14 +39,21 @@ class Almacen(context: Context) {
         }
         set(v) {
             val e = p.edit()
-            if (v == null) e.remove("pc_ip").remove("pc_nombre").remove("pc_puerto").remove("pc_id").remove("llave")
+            if (v == null) e.remove("pc_ip").remove("pc_nombre").remove("pc_puerto").remove("pc_id").remove("llave").remove("llave2")
             else e.putString("pc_ip", v.ip).putString("pc_nombre", v.nombre).putInt("pc_puerto", v.puerto).putString("pc_id", v.id)
             e.apply()
         }
 
+    /**
+     * Llave del protocolo 2 («llave2»). La del protocolo 1 («llave») se borra: pudo verse en la red
+     * al emparejar, y con ella alguien podría hacerse pasar por el PC.
+     */
     var llave: String?
-        get() = p.getString("llave", null)?.let { runCatching { descifrar(it) }.getOrNull() }
-        set(v) { p.edit().apply { if (v == null) remove("llave") else putString("llave", cifrar(v)) }.apply() }
+        get() {
+            if (p.contains("llave")) p.edit().remove("llave").apply()
+            return p.getString("llave2", null)?.let { runCatching { descifrar(it) }.getOrNull() }
+        }
+        set(v) { p.edit().apply { remove("llave"); if (v == null) remove("llave2") else putString("llave2", cifrar(v)) }.apply() }
 
     var burbuja: Boolean
         get() = p.getBoolean("burbuja", true)

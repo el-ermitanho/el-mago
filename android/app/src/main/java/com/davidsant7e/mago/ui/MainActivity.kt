@@ -236,7 +236,7 @@ class MainActivity : Activity() {
                     refrescar()
                 }.onFailure { e ->
                     aviso(when (e) {
-                        is Red.Rechazo -> e.motivo
+                        is Red.Rechazo -> e.mensaje
                         is java.net.ConnectException -> "El PC no responde. ¿El Mago está abierto y permitido en el firewall?"
                         is java.net.SocketTimeoutException -> "El PC no contesta. ¿Está en el mismo Wi-Fi?"
                         else -> e.message ?: "No se pudo emparejar"

@@ -114,8 +114,11 @@ object Enlace {
                 } catch (e: Red.Rechazo) {
                     Registro.evento("CONEXION", "rechazo", "motivo" to e.motivo, "pc" to pc.nombre)
                     if (e.motivo == "no-emparejado" || e.motivo == "llave-invalida") {
-                        almacen.llave = null
+                        // No se borra la llave: el rechazo llega antes de que el PC demuestre quién es,
+                        // y un equipo que se hace pasar por el PC no debe poder deshacer el emparejamiento.
+                        // Si de verdad el PC lo olvidó, emparejar de nuevo reemplaza la llave.
                         poner(Estado.NoEmparejado)
+                        esperar(30_000)
                         continue
                     }
                     throw e
@@ -186,7 +189,7 @@ object Enlace {
         e is java.net.ConnectException -> "El PC no responde: ¿El Mago está abierto allí?"
         e is java.net.SocketTimeoutException -> "El PC no contesta (¿dormido o en otra red?)"
         e is java.net.NoRouteToHostException -> "No se llega al PC por este Wi-Fi"
-        e is Red.Rechazo -> e.motivo
+        e is Red.Rechazo -> e.mensaje
         else -> e.message ?: e.javaClass.simpleName
     }
 

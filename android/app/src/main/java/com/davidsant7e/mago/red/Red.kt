@@ -88,7 +88,20 @@ object Red {
         return encontrados.values.toList()
     }
 
-    class Rechazo(val motivo: String) : Exception(motivo)
+    /**
+     * [motivo]: código (p. ej. "no-emparejado"); [mensaje]: texto fijo de la app para la persona.
+     * Un rechazo llega antes de que el PC demuestre quién es: nunca se muestra su texto tal cual.
+     */
+    class Rechazo(val motivo: String, val mensaje: String = motivo) : Exception(mensaje)
+
+    private fun rechazoDelPc(m: String): Rechazo = Rechazo(m, when {
+        m == "emparejar-cerrado" -> "En el PC pulsa «Emparejar celular» y escribe el código que aparece."
+        m == "version" -> "El PC espera otra versión de El Mago: actualiza la app."
+        m == "no-emparejado" || m == "llave-invalida" -> "El PC no reconoce este celular: empareja otra vez con el código del PC."
+        m.startsWith("Código incorrecto") -> "Código incorrecto. Revisa el código que muestra el PC."
+        m.startsWith("Demasiados intentos") -> "Demasiados intentos desde este celular. Espera un minuto."
+        else -> "El PC rechazó la conexión."
+    })
 
     /** Conexión abierta, autenticada en los dos sentidos y cifrada con el PC. */
     class Sesion(val socket: Socket, val entrada: BufferedReader, private val salida: OutputStreamWriter, private val canal: Canal, val pcId: String, val pcNombre: String) {
@@ -139,11 +152,7 @@ object Red {
                 if (!Cifra.iguales(esperada, r.optString("h"))) throw Rechazo("Ese no es tu PC: no pudo demostrar quién es.")
                 return r
             }
-            "rechazo" -> throw Rechazo(when (val m = r.optString("m", "Rechazado")) {
-                "emparejar-cerrado" -> "En el PC pulsa «Emparejar celular» y escribe el código que aparece."
-                "version" -> "El PC espera otra versión de El Mago: actualiza la app."
-                else -> m
-            })
+            "rechazo" -> throw rechazoDelPc(r.optString("m", ""))
             else -> throw Rechazo("Respuesta desconocida")
         }
     }

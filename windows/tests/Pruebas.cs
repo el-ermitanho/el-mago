@@ -173,6 +173,38 @@ static class Pruebas
         Si(cuartaCerrada, "más de 3 conexiones desde una IP se cierran");
         foreach (var oc in ocupadas) oc.Close();
         Thread.Sleep(300);
+        // Goteo desde varias IP (un byte cada tanto para retener lugares): el dueño igual conecta
+        cod = srv.AbrirEmparejar();
+        var duenio = CelularPrueba.Conectar(puerto, "par", "telefono-9999", cod, null);
+        string llaveDuenio = duenio.Llave;
+        var goteo = new List<TcpClient>();
+        foreach (var ipx in new[] { "127.0.0.2", "127.0.0.3", "127.0.0.4" })
+            for (int i = 0; i < 3; i++)
+            {
+                try { var g = new TcpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Parse(ipx), 0)); g.Connect(System.Net.IPAddress.Loopback, puerto); goteo.Add(g); }
+                catch (SocketException) { }
+            }
+        Thread.Sleep(300);
+        foreach (var g in goteo) try { g.GetStream().WriteByte((byte)' '); } catch { }
+        r = CelularPrueba.Conectar(puerto, "auth", "telefono-9999", llaveDuenio, null);
+        Si(r.Ok, "con 9 conexiones goteando desde 3 IP, el dueño conecta");
+        // Plazo total para autenticarse: a los 5 s se cierra aunque siga goteando
+        TcpClient lenta = new TcpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Parse("127.0.0.5"), 0));
+        lenta.Connect(System.Net.IPAddress.Loopback, puerto);
+        var ls = lenta.GetStream(); lenta.ReceiveTimeout = 9000;
+        new StreamReader(ls).ReadLine(); // reto
+        bool cerrada = false; var t0g = DateTime.Now;
+        try { for (int i = 0; i < 8 && !cerrada; i++) { ls.WriteByte((byte)' '); Thread.Sleep(1000); } }
+        catch (IOException) { cerrada = true; }
+        if (!cerrada) { try { cerrada = ls.Read(new byte[1], 0, 1) == 0; } catch (IOException) { cerrada = true; } }
+        Si(cerrada && (DateTime.Now - t0g).TotalSeconds < 9, "sin autenticarse en 5 s se cierra aunque gotee");
+        lenta.Close();
+        foreach (var g in goteo) g.Close();
+        // Un celular olvidado ya no recibe ni el pong (con el nombre de la ventana activa)
+        var olvidado = CelularPrueba.Conectar(puerto, "auth", "telefono-9999", llaveDuenio, c => { cfg.Olvidar("telefono-9999"); c.Enviar("{\"t\":\"ping\"}"); });
+        Si(olvidado.Respuestas.Count > 0 && olvidado.Respuestas[0] == "rechazo", "olvidado no recibe la ventana activa");
+        Thread.Sleep(300);
+
         // Línea gigante: el servidor corta sin caerse
         try
         {

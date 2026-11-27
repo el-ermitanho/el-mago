@@ -18,8 +18,13 @@ namespace ElMago
 {
     public class Servidor
     {
-        public const int MaxConexiones = 8;
+        public const int MaxConexiones = 16;
         public const int MaxPorIp = 3;
+        /// <summary>Conexiones todavía sin autenticar; al llenarse se cierra la más vieja.</summary>
+        public const int MaxSinAutenticar = 6;
+        /// <summary>Tiempo total para autenticarse (no por byte: nadie puede retener un lugar goteando datos).</summary>
+        public static readonly TimeSpan PlazoAutenticar = TimeSpan.FromSeconds(5);
+        public const int MaxLineaSinAutenticar = 2048;
         public static readonly TimeSpan DuracionEmparejar = TimeSpan.FromMinutes(2);
 
         readonly Config cfg;
@@ -30,6 +35,7 @@ namespace ElMago
         volatile bool activo;
         readonly List<TcpClient> clientes = new List<TcpClient>();
         readonly Dictionary<string, int> porIp = new Dictionary<string, int>();
+        readonly LinkedList<TcpClient> sinAutenticar = new LinkedList<TcpClient>(); // la más vieja primero
 
         // Emparejamiento: abierto solo cuando el usuario lo pide.
         readonly object par = new object();
@@ -125,7 +131,7 @@ namespace ElMago
             activo = false;
             try { tcp.Stop(); } catch { }
             try { if (udp != null) udp.Close(); } catch { }
-            lock (clientes) { foreach (var c in clientes) try { c.Close(); } catch { } clientes.Clear(); porIp.Clear(); }
+            lock (clientes) { foreach (var c in clientes) try { c.Close(); } catch { } clientes.Clear(); porIp.Clear(); sinAutenticar.Clear(); }
         }
 
         void Descubrir()
@@ -170,7 +176,15 @@ namespace ElMago
                     porIp.TryGetValue(ip, out deEsta);
                     // Tope total y por IP: un equipo no puede ocupar todos los lugares.
                     if (clientes.Count >= MaxConexiones || deEsta >= MaxPorIp) { try { c.Close(); } catch { } continue; }
+                    // Muchas sin autenticar (aunque vengan de varias IP): se suelta la más vieja para dar lugar a la nueva.
+                    if (sinAutenticar.Count >= MaxSinAutenticar)
+                    {
+                        var vieja = sinAutenticar.First.Value;
+                        sinAutenticar.RemoveFirst();
+                        try { vieja.Close(); } catch { }
+                    }
                     clientes.Add(c);
+                    sinAutenticar.AddLast(c);
                     porIp[ip] = deEsta + 1;
                 }
                 new Thread(() => Atender(c, ip)) { IsBackground = true, Name = "Mago-cliente" }.Start();
@@ -178,7 +192,7 @@ namespace ElMago
         }
 
         /// <summary>Lee una línea con tope de tamaño (para que nadie llene la memoria).</summary>
-        static string LeerLinea(Stream s, Decoder dec, StringBuilder buf, byte[] uno, char[] car)
+        static string LeerLinea(Stream s, Decoder dec, StringBuilder buf, byte[] uno, char[] car, int max = Protocolo.MaxLinea)
         {
             buf.Length = 0;
             while (true)
@@ -191,13 +205,16 @@ namespace ElMago
                     if (car[i] == '\n') return buf.ToString();
                     buf.Append(car[i]);
                 }
-                if (buf.Length > Protocolo.MaxLinea) throw new IOException("Mensaje demasiado largo");
+                if (buf.Length > max) throw new IOException("Mensaje demasiado largo");
             }
         }
 
         void Atender(TcpClient c, string ip)
         {
             string quien = null;
+            bool autenticado = false;
+            // Plazo total para autenticarse: pasado ese tiempo se cierra, aunque siga llegando un byte cada tanto.
+            var plazo = new Timer(_ => { if (!autenticado) try { c.Close(); } catch { } }, null, (int)PlazoAutenticar.TotalMilliseconds, Timeout.Infinite);
             try
             {
                 c.NoDelay = true;
@@ -218,7 +235,7 @@ namespace ElMago
                 enClaro(hola);
 
                 // 2) El celular responde con su nonce y su firma sobre la transcripción.
-                var auth = Protocolo.Leer(LeerLinea(lector, dec, buf, uno, car));
+                var auth = Protocolo.Leer(LeerLinea(lector, dec, buf, uno, car, MaxLineaSinAutenticar));
                 string tipo = Protocolo.Texto(auth, "t");
                 string id = Protocolo.NombreSeguro(Protocolo.Texto(auth, "id"), "");
                 string nombre = Protocolo.NombreSeguro(Protocolo.Texto(auth, "nombre"), "Celular");
@@ -266,7 +283,11 @@ namespace ElMago
 
                 // 3) Sesión cifrada y firmada.
                 var canal = new Canal(llave, reto, nonce, true);
-                Action<Dictionary<string, object>> enviar = m => { string marco = canal.Cerrar(Protocolo.ACadena(m)); lock (esc) esc.WriteLine(marco); };
+                // Número de orden y escritura bajo el mismo candado: los marcos salen en orden aunque escriban dos hilos.
+                Action<Dictionary<string, object>> enviar = m => { lock (esc) esc.WriteLine(canal.Cerrar(Protocolo.ACadena(m))); };
+                autenticado = true;
+                plazo.Dispose();
+                lock (clientes) sinAutenticar.Remove(c);
 
                 quien = nombre;
                 lock (Conectados) Conectados.Add(nombre);
@@ -286,6 +307,8 @@ namespace ElMago
                     var m = Protocolo.Leer(claro);
                     string t = Protocolo.Texto(m, "t");
                     if (t == null) continue;
+                    if (t == "adios") break;
+                    if (cfg.Buscar(id) == null) { Rechazar(enviar, "no-emparejado"); break; } // lo olvidaron desde el PC
                     if (t == "ping")
                     {
                         var p = Protocolo.Msg("pong");
@@ -294,8 +317,6 @@ namespace ElMago
                         enviar(p);
                         continue;
                     }
-                    if (t == "adios") break;
-                    if (cfg.Buscar(id) == null) { Rechazar(enviar, "no-emparejado"); break; } // lo olvidaron desde el PC
                     List<Accion> acciones;
                     try { acciones = Traductor.Acciones(m); }
                     catch (ArgumentException e) { Error(enviar, e.Message); continue; }
@@ -310,10 +331,12 @@ namespace ElMago
             catch (Exception e) { Log("Error con " + ip + ": " + e.Message); }
             finally
             {
+                plazo.Dispose();
                 try { c.Close(); } catch { }
                 lock (clientes)
                 {
                     clientes.Remove(c);
+                    sinAutenticar.Remove(c);
                     int n;
                     if (porIp.TryGetValue(ip, out n)) { if (n <= 1) porIp.Remove(ip); else porIp[ip] = n - 1; }
                 }

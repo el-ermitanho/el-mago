@@ -1,6 +1,6 @@
 # 0003. Emparejar con PIN y autenticar con HMAC sobre un reto
 
-- **Estado:** Aceptada — **a reemplazar** por una ADR nueva cuando se haga el canal seguro ([amenazas T1–T3](../03b-amenazas.md))
+- **Estado:** Reemplazada por [0005](0005-protocolo-2-canal-seguro.md) (27 nov 2026)
 - **Fecha:** 2026-11-06
 
 ## Contexto

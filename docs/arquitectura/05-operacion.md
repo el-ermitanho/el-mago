@@ -3,11 +3,11 @@
 ## Monitoreo
 | Qué mirar | Dónde | Señal de problema |
 |---|---|---|
-| Quién está conectado | Ventana de El Mago (ícono de la bandeja) y su historial | Un celular desconocido, o «PIN incorrecto desde …» sin que tú lo hayas intentado |
+| Quién está conectado | Ventana de El Mago (ícono de la bandeja) y su historial | Un celular desconocido, o «Código incorrecto desde …» sin que tú lo hayas intentado |
 | Estado en el celular | Burbuja, notificación y teclado | «El PC no responde», «No se llega al PC por este Wi-Fi» |
 | Registro del celular | Mantener presionado el ícono → «Enviar registro» | Rechazos o errores repetidos |
 
-**Si ves un celular que no reconoces o intentos de PIN que no hiciste:** pulsa **Pausar**, usa **Olvidar** en ese celular, pulsa **Nuevo PIN** y cambia la clave del Wi-Fi.
+**Si ves un celular que no reconoces o intentos de código que no hiciste:** pulsa **Pausar**, usa **Olvidar** en ese celular y cambia la clave del Wi-Fi. El emparejamiento solo se abre cuando tú pulsas **Emparejar celular**.
 
 ## Runbooks
 ### El celular no encuentra el PC
@@ -16,10 +16,16 @@
 3. Usa **Escribir IP** con la IP que muestra la ventana del PC.
 
 ### «Ya no está emparejado» o «llave inválida»
-El PC lo olvidó o se reinstaló: empareja de nuevo con el PIN.
+El PC lo olvidó, se reinstaló o se actualizó al protocolo 2: en el PC pulsa **Emparejar celular** y escribe el código en el celular.
 
-### «Demasiados intentos. Espera un minuto.»
-Espera un minuto. Si se repite sin que estés intentando, alguien en la red está probando PIN: ver arriba.
+### «En el PC pulsa «Emparejar celular»…»
+El emparejamiento está cerrado: ábrelo en la ventana del PC (dura 2 minutos) y escribe el código.
+
+### «Ese no es tu PC»
+Otro equipo contestó en la IP guardada (el router cambió las direcciones o alguien se hace pasar por el PC). Usa **Buscar PC**; si sigue, empareja de nuevo.
+
+### «Demasiados intentos desde este equipo»
+Ese equipo se equivocó de código 5 veces: espera un minuto. Si no fuiste tú, alguien en la red está probando códigos: ver arriba.
 
 ### No escribe en una ventana
 - Ventanas abiertas como administrador o la pantalla de bloqueo: Windows no lo deja.

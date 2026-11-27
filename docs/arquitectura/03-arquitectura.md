@@ -30,54 +30,58 @@ flowchart TB
         ALM[("Almacen<br/>preferencias + llave cifrada<br/>con Android Keystore")]
     end
     subgraph PC["PC con Windows"]
-        APP["App.cs<br/>ventana: PIN, celulares, pausa"]
+        APP["App.cs<br/>ventana: emparejar, celulares, pausa"]
         SRV["Servidor.cs<br/>TCP 47800 · UDP 47801"]
         TRA["Traductor (Protocolo.cs)<br/>mensaje → acciones"]
         TCL["Teclado.cs<br/>SendInput (Unicode)"]
-        CFG[("config.json en %APPDATA%\\ElMago<br/>PIN, celulares, llaves con DPAPI")]
+        CFG[("config.json en %APPDATA%\\ElMago<br/>celulares, llaves con DPAPI")]
     end
     TEC --> ENL
     BUR --> ENL
     ENL --- ALM
-    ENL -- "una línea JSON por mensaje" --> SRV
+    ENL -- "JSON por línea, cifrado y firmado" --> SRV
     SRV --> TRA --> TCL
     SRV --- CFG
     APP --- SRV
 ```
 
-## 3.3 Protocolo (versión 1)
+## 3.3 Protocolo (versión 2)
 
 ```mermaid
 sequenceDiagram
     participant C as Celular
     participant P as PC (El Mago)
-    C->>P: UDP difusión "MAGO?v1"
+    C->>P: UDP difusión "MAGO?v2"
     P-->>C: {"t":"pc","nombre","id","puerto"}
     C->>P: TCP conectar a IP:47800
-    P->>C: {"t":"reto","n":<16 bytes>,"pc","id"}
-    alt Emparejar (primera vez)
-        C->>P: {"t":"par","id","nombre","h":HMAC(PIN, reto)}
-        P->>C: {"t":"ok","llave":<256 bits>}
+    P->>C: {"t":"reto","v":2,"n":reto,"pc","id"}
+    Note over C: Si ya conoce el PC, exige el mismo id
+    alt Emparejar (el usuario pulsó «Emparejar celular»: 2 min, código de un uso)
+        C->>P: {"t":"par","v":2,"id","nombre","nc":nonce,"h":HMAC(código, "par1|reto|nonce|idPc|idCel")}
+        P->>C: {"t":"ok","h":HMAC(código, "par2|…")}
+        Note over C,P: Los dos calculan llave = HMAC(código, "llave|…"): no viaja
     else Volver a conectar
-        C->>P: {"t":"auth","id","nombre","h":HMAC(llave, reto)}
-        P->>C: {"t":"ok"}
+        C->>P: {"t":"auth","v":2,"id","nombre","nc":nonce,"h":HMAC(llave, "cel|…")}
+        P->>C: {"t":"ok","h":HMAC(llave, "pc|…")}
     end
-    loop Sesión
-        C->>P: texto / tecla / combo / edicion
-        C->>P: ping (cada 4 s con el teclado, 20 s solo burbuja)
-        P-->>C: pong {"ventana","pausado"}
+    Note over C: Comprueba la firma del PC. Si falla, corta sin enviar nada
+    loop Sesión cifrada (llaves de sesión = HMAC(llave, "sesion|reto|nonce"))
+        C->>P: {"t":"s","q":n,"iv","c":AES-256-CBC(mensaje),"m":HMAC("cel>pc|n|iv|c")}
+        P-->>C: {"t":"s",…} con pong, error o rechazo
     end
 ```
 
-- **Mensajes:** `texto` (hasta 8000 caracteres), `tecla` (lista cerrada, hasta 200 repeticiones), `combo` (ctrl/alt/shift/win + tecla), `edicion` (← izq, ⌫ borrar, texto, → izq), `ping`/`pong`, `adios`.
+- **Mensajes dentro del canal:** `texto` (hasta 8000 caracteres), `tecla` (lista cerrada, hasta 200 repeticiones), `combo` (ctrl/alt/shift/win + tecla), `edicion` (← izq, ⌫ borrar, texto, → izq), `ping`/`pong`, `adios`.
+- **Canal:** cifrar y luego firmar; la firma se revisa antes de descifrar; el número `q` sube de uno en uno por dirección (un mensaje repetido, cambiado, reflejado o de otra conexión corta la sesión). Las llaves de sesión cambian en cada conexión.
 - **En vivo:** el celular compara el texto antes y después (`Protocolo.cambios`) y manda solo la diferencia.
-- **Límites del PC:** 4 conexiones, 64 KB por línea, 15 s para autenticarse, 45 s sin mensajes cierra.
-- **Seguridad del canal:** la autenticación es solo al inicio; después los mensajes viajan **sin cifrar ni firmar**. Ver [amenazas](03b-amenazas.md).
+- **Límites del PC:** 8 conexiones en total y 3 por equipo, 96 KB por línea, 15 s para autenticarse, 45 s sin mensajes cierra; 5 códigos fallidos desde un equipo lo bloquean 60 s (solo a ese equipo).
+- **Versión 1:** el PC la rechaza con `version` y borra las llaves viejas al actualizarse.
+- Implementado igual en `windows/src/Protocolo.cs` (`Codigo`, `Cifra`, `Canal`) y `red/Seguridad.kt`, con los mismos vectores de prueba.
 
 ## 3.4 Datos
 | Dónde | Qué | Protección |
 |---|---|---|
-| PC `config.json` | PIN (6 cifras), id del PC, pausa, celulares (id, nombre, llave, última vez) | Llaves con DPAPI (usuario de Windows); PIN en claro |
+| PC `config.json` | Id del PC, versión del protocolo, pausa, celulares (id, nombre, llave, última vez) | Llaves con DPAPI (usuario de Windows). El código para emparejar solo vive en memoria 2 minutos |
 | Celular (preferencias) | PC elegido (nombre, IP, puerto, id), id y nombre del celular, modo en vivo, burbuja | Sin cifrar (no son secretos) |
 | Celular (llave) | Llave del PC | AES-GCM con llave del Android Keystore |
 | Celular (registros) | Eventos de conexión | Sin claves ni textos (`Registro.kt`) |

@@ -25,17 +25,23 @@ Celular (Android)                         PC (Windows)
 
 1. **PC:** doble clic en `windows\Instalar.bat`. Windows pide permiso de administrador para el firewall:
    pulsa **Sí**. Si tu Wi-Fi está como red **pública**, te pregunta si la marcas como privada (en casa: S).
-2. Se abre la ventana de El Mago con el **PIN** de 6 cifras y la IP del PC.
-3. **Celular:** abre El Mago → **Buscar PC** → escribe el PIN. (Si no lo encuentra: **Escribir IP**.)
+2. Se abre la ventana de El Mago con la IP del PC. Pulsa **Emparejar celular**: aparece un **código** de 16 letras y números (dura 2 minutos y sirve una vez).
+3. **Celular:** abre El Mago → **Buscar PC** → escribe el código (con o sin guiones). (Si no lo encuentra: **Escribir IP**.)
 4. Activa **Burbuja flotante** (pide «Mostrar sobre otras apps» y notificaciones).
 5. Toca la burbuja, escribe, y mira el PC.
 
 ## Cómo funciona
 
-- **Descubrir:** el celular pregunta `MAGO?v1` por difusión UDP (puerto 47801); el PC responde con su nombre.
-- **Conexión:** TCP 47800, una línea JSON por mensaje. El PC manda un reto; el celular responde
-  HMAC-SHA256(llave, reto). Al emparejar se usa el PIN y el PC entrega una llave de 256 bits.
-  - PC: llaves cifradas con DPAPI en `%APPDATA%\ElMago\config.json`. 5 PIN fallidos = 1 minuto bloqueado.
+- **Descubrir:** el celular pregunta `MAGO?v2` por difusión UDP (puerto 47801); el PC responde con su nombre.
+- **Conexión (protocolo 2):** TCP 47800, una línea JSON por mensaje. El PC manda un reto; el celular responde con
+  su propio número al azar y una firma HMAC-SHA256 de los dos; el PC devuelve su propia firma, así **los dos
+  demuestran quién son** en cada conexión. Ver [arquitectura](docs/arquitectura/03-arquitectura.md#33-protocolo-versión-2).
+  - **Emparejar:** solo mientras pulsas **Emparejar celular** en el PC (2 minutos), con un código de un solo uso de
+    80 bits. La llave **no viaja por la red**: el PC y el celular la calculan a partir del código.
+  - **Después de conectar, todo va cifrado y firmado** (AES-256 y HMAC-SHA256, con número de orden): nadie en el
+    Wi-Fi puede leer lo que escribes ni meter teclas.
+  - PC: llaves cifradas con DPAPI en `%APPDATA%\ElMago\config.json`. 5 códigos fallidos desde un mismo equipo = 1 minuto
+    bloqueado para ese equipo; máximo 3 conexiones por equipo.
   - Celular: llave cifrada con el Android Keystore.
 - **Mensajes:** `texto`, `tecla` (enter, backspace, tab, esc, flechas, inicio, fin, supr, f1–f12),
   `combo` (ctrl/alt/shift/win + tecla), `edicion` y `ping`/`pong` (el PC contesta con la ventana activa).
@@ -48,12 +54,13 @@ Celular (Android)                         PC (Windows)
 ## Límites conocidos
 
 - Windows no deja escribir en ventanas abiertas **como administrador** (si El Mago no lo es) ni en la pantalla de bloqueo.
-- El texto viaja **sin cifrar** por el Wi-Fi (sí autenticado). Úsalo en redes de confianza; no escribas contraseñas en redes públicas.
+- Al pasar a la versión 2 (27 nov 2026) hay que **emparejar otra vez** los celulares: las llaves viejas se borran.
 - Si el router aísla los equipos (red de invitados), la búsqueda no encuentra el PC y tampoco conecta.
 - En vivo supone que nadie mueve el cursor del PC mientras escribes. Si lo mueves, pulsa **Limpiar** (vacía el campo sin borrar nada en el PC).
 
 ## Pruebas
 
-- Windows (mono): `cd windows/tests && mcs -langversion:5 -r:System.Web.Extensions.dll -r:System.Security.dll -out:p.exe ../src/Protocolo.cs ../src/Config.cs ../src/Servidor.cs ../src/Teclado.cs Pruebas.cs && mono p.exe` → 26 comprobaciones, con un servidor TCP real y teclado simulado.
-- Android (JUnit): `ProtocoloTest` → 10 pruebas, incluidas 3000 ediciones al azar.
+- Windows (mono): `cd windows/tests && mcs -langversion:5 -r:System.Web.Extensions.dll -r:System.Security.dll -r:System.Core.dll -out:p.exe ../src/Protocolo.cs ../src/Config.cs ../src/Servidor.cs ../src/Teclado.cs Pruebas.cs && mono p.exe` → 47 comprobaciones, con un servidor TCP real y teclado simulado (emparejar, código de un solo uso y con vencimiento, canal cifrado, mensajes repetidos/cambiados/en claro, freno y tope por IP).
+- Android (JUnit): `ProtocoloTest` (10, incluidas 3000 ediciones al azar) y `CifraTest` (6, con los mismos vectores que Windows).
+- Cruce del canal: marcos cifrados en Kotlin se abren en C# y al revés.
 - Cruce: 2003 ediciones generadas por el código Kotlin y aplicadas por el traductor de C# dan el mismo texto.

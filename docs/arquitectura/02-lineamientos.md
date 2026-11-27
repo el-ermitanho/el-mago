@@ -20,7 +20,7 @@ Basados en la skill **modo-ub** de los Arcanos.
 
 ## Seguridad
 - Toda función que cambie el protocolo de emparejamiento o de sesión necesita revisión con el [modelo de amenazas](03b-amenazas.md) y pruebas de los casos de ataque (reenvío, PC falso, observador).
-- No registrar nunca PIN, llaves ni el texto escrito.
+- No registrar nunca códigos, llaves ni el texto escrito.
 - No abrir los puertos en redes públicas.
 
 ## Pruebas

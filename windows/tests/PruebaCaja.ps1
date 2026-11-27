@@ -8,10 +8,11 @@ Get-Process PruebaCaja -ErrorAction SilentlyContinue | Stop-Process -Force
 
 $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $exe = Join-Path $env:TEMP "PruebaCaja.exe"
-& $csc /nologo /target:winexe /codepage:65001 "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $PSScriptRoot "PruebaCaja.cs")
+& $csc /nologo /target:winexe /codepage:65001 "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.Web.Extensions.dll `
+    (Join-Path $PSScriptRoot "PruebaCaja.cs") (Join-Path $PSScriptRoot "..\src\Protocolo.cs")
 if ($LASTEXITCODE -ne 0) { Write-Host "No compiló la prueba"; exit 1 }
 
-$cfg = Get-Content (Join-Path $env:APPDATA "ElMago\config.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$codigo = Read-Host "En la ventana de El Mago pulsa «Emparejar celular» y escribe aquí el código"
 $salida = Join-Path $PSScriptRoot "resultado-prueba.txt"
-$p = Start-Process -FilePath $exe -ArgumentList $cfg.Pin, "`"$salida`"" -PassThru -Wait
+$p = Start-Process -FilePath $exe -ArgumentList $codigo, "`"$salida`"" -PassThru -Wait
 Get-Content $salida -Encoding UTF8 | Select-Object -First 6

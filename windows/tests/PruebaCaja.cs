@@ -1,6 +1,6 @@
 ﻿// Prueba de punta a punta sin tocar tus ventanas: abre una caja de texto propia, hace de "celular"
 // (se empareja con el PIN por 127.0.0.1), manda mensajes por El Mago y compara letra por letra.
-// Uso: PruebaCaja.exe <pin> <archivo-resultado>
+// Uso: PruebaCaja.exe <código para emparejar> <archivo-resultado>  (protocolo 2: usa Codigo, Cifra y Canal de ../src/Protocolo.cs)
 using System;
 using System.IO;
 using System.Net.Sockets;
@@ -105,7 +105,7 @@ static class PruebaCaja
     [STAThread]
     static int Main(string[] args)
     {
-        string pin = args[0], salida = args[1];
+        string codigo = ElMago.Codigo.Normalizar(args[0]), salida = args[1];
         var registro = new StringBuilder();
         var f = new Form { Text = "Prueba de El Mago", Width = 720, Height = 420, TopMost = true, StartPosition = FormStartPosition.CenterScreen };
         var caja = new TextBox { Multiline = true, AcceptsTab = true, AcceptsReturn = true, Dock = DockStyle.Fill, Font = new System.Drawing.Font("Segoe UI", 11f) };
@@ -138,25 +138,30 @@ static class PruebaCaja
                         var s = c.GetStream();
                         var lr = new StreamReader(s, new UTF8Encoding(false));
                         var w = new StreamWriter(s, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
-                        string reto = Campo(lr.ReadLine(), "n");
-                        w.WriteLine("{\"t\":\"par\",\"id\":\"prueba-local-csharp\",\"nombre\":\"Prueba local\",\"h\":\"" + Firma(pin, reto) + "\"}");
+                        string hola = lr.ReadLine();
+                        string reto = Campo(hola, "n"), idPc = Campo(hola, "id");
+                        string nc = ElMago.Protocolo.Aleatorio(16), idCel = "prueba-local-csharp";
+                        w.WriteLine("{\"t\":\"par\",\"v\":2,\"id\":\"" + idCel + "\",\"nombre\":\"Prueba local\",\"nc\":\"" + nc + "\",\"h\":\"" + ElMago.Cifra.Firmar(codigo, "par1", reto, nc, idPc, idCel) + "\"}");
                         string r = lr.ReadLine();
                         registro.AppendLine("Emparejar: " + (r.Contains("\"ok\"") ? "ok" : r));
+                        var canal = new ElMago.Canal(ElMago.Cifra.LlaveDesdeCodigo(codigo, reto, nc, idPc, idCel), reto, nc, false);
+                        var w0 = w;
+                        Action<string> enviar = linea => w0.WriteLine(canal.Cerrar(linea));
                         var t0 = DateTime.Now;
-                        w.WriteLine("{\"t\":\"texto\",\"s\":" + J("Hola desde El Mago: tildes áéíóú, eñe ñ, emoji 😀") + "}");
-                        w.WriteLine("{\"t\":\"tecla\",\"k\":\"enter\"}");
-                        w.WriteLine("{\"t\":\"texto\",\"s\":\"ke tal\"}");
-                        w.WriteLine("{\"t\":\"edicion\",\"izq\":4,\"borrar\":2,\"s\":\"qué\"}");
-                        w.WriteLine("{\"t\":\"tecla\",\"k\":\"enter\"}");
-                        w.WriteLine("{\"t\":\"texto\",\"s\":" + J("Línea con salto\ny tabulador:\tfin") + "}");
-                        w.WriteLine("{\"t\":\"tecla\",\"k\":\"enter\"}");
-                        w.WriteLine("{\"t\":\"texto\",\"s\":" + J(largo) + "}");
-                        w.WriteLine("{\"t\":\"tecla\",\"k\":\"backspace\",\"n\":3}");
-                        w.WriteLine("{\"t\":\"ping\"}");
-                        string pong = lr.ReadLine(); // llega después de escribir todo (el servidor atiende en orden)
+                        enviar("{\"t\":\"texto\",\"s\":" + J("Hola desde El Mago: tildes áéíóú, eñe ñ, emoji 😀") + "}");
+                        enviar("{\"t\":\"tecla\",\"k\":\"enter\"}");
+                        enviar("{\"t\":\"texto\",\"s\":\"ke tal\"}");
+                        enviar("{\"t\":\"edicion\",\"izq\":4,\"borrar\":2,\"s\":\"qué\"}");
+                        enviar("{\"t\":\"tecla\",\"k\":\"enter\"}");
+                        enviar("{\"t\":\"texto\",\"s\":" + J("Línea con salto\ny tabulador:\tfin") + "}");
+                        enviar("{\"t\":\"tecla\",\"k\":\"enter\"}");
+                        enviar("{\"t\":\"texto\",\"s\":" + J(largo) + "}");
+                        enviar("{\"t\":\"tecla\",\"k\":\"backspace\",\"n\":3}");
+                        enviar("{\"t\":\"ping\"}");
+                        string pong = canal.Abrir(ElMago.Protocolo.Leer(lr.ReadLine())); // llega después de escribir todo (el servidor atiende en orden)
                         registro.AppendLine("Ventana activa según El Mago: " + Campo(pong, "ventana"));
                         registro.AppendLine("Tiempo escribiendo: " + (int)(DateTime.Now - t0).TotalMilliseconds + " ms");
-                        w.WriteLine("{\"t\":\"adios\"}");
+                        enviar("{\"t\":\"adios\"}");
                     }
                 }
                 catch (Exception ex) { registro.AppendLine("ERROR cliente: " + ex.Message); }

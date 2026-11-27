@@ -20,8 +20,9 @@ namespace ElMago
 
     public class Config
     {
-        public string Pin { get; set; }
         public string IdPc { get; set; }
+        /// <summary>Versión del protocolo con la que se emparejaron los celulares guardados.</summary>
+        public int Protocolo { get; set; }
         public bool Pausado { get; set; }
         public List<Dispositivo> Dispositivos { get; set; }
 
@@ -56,8 +57,9 @@ namespace ElMago
             if (c.Dispositivos == null) c.Dispositivos = new List<Dispositivo>();
             c.Ruta = ruta;
             bool cambio = false;
-            if (string.IsNullOrEmpty(c.Pin) || c.Pin.Length != 6 || !c.Pin.All(char.IsDigit)) { c.Pin = Protocolo.NuevoPin(); cambio = true; }
-            if (string.IsNullOrEmpty(c.IdPc)) { c.IdPc = Protocolo.Aleatorio(8); cambio = true; }
+            if (string.IsNullOrEmpty(c.IdPc)) { c.IdPc = ElMago.Protocolo.Aleatorio(8); cambio = true; }
+            // Las llaves del protocolo 1 pudieron verse en la red al emparejar: no se conservan.
+            if (c.Protocolo < ElMago.Protocolo.Version) { c.Dispositivos.Clear(); c.Protocolo = ElMago.Protocolo.Version; cambio = true; }
             if (cambio) c.Guardar();
             return c;
         }
@@ -86,17 +88,15 @@ namespace ElMago
             try { return Desproteger(d.Llave); } catch { return null; }
         }
 
-        /// <summary>Empareja (o vuelve a emparejar) un celular y devuelve su llave nueva.</summary>
-        public string Emparejar(string id, string nombre)
+        /// <summary>Guarda (o reemplaza) un celular con la llave que ambos derivaron del código.</summary>
+        public void Emparejar(string id, string nombre, string llave)
         {
-            string llave = Protocolo.Aleatorio(32);
             lock (this)
             {
                 Dispositivos.RemoveAll(d => d.Id == id);
                 Dispositivos.Add(new Dispositivo { Id = id, Nombre = nombre, Llave = Proteger(llave), Ultima = DateTime.Now });
             }
             Guardar();
-            return llave;
         }
 
         public void Olvidar(string id)
@@ -110,12 +110,6 @@ namespace ElMago
             var d = Buscar(id);
             if (d == null) return;
             lock (this) { d.Ultima = DateTime.Now; if (!string.IsNullOrEmpty(nombre)) d.Nombre = nombre; }
-            Guardar();
-        }
-
-        public void CambiarPin()
-        {
-            Pin = Protocolo.NuevoPin();
             Guardar();
         }
     }

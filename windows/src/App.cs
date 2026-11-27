@@ -20,7 +20,8 @@ namespace ElMago
         readonly Config cfg;
         readonly Servidor srv;
         readonly NotifyIcon bandeja = new NotifyIcon();
-        readonly Label lblEstado = new Label(), lblPin = new Label(), lblRed = new Label();
+        readonly Label lblEstado = new Label(), lblCodigo = new Label(), lblQueda = new Label(), lblRed = new Label();
+        Button btnEmparejar;
         readonly ListBox lstDisp = new ListBox();
         readonly TextBox txtLog = new TextBox();
         readonly CheckBox chkPausa = new CheckBox();
@@ -35,7 +36,7 @@ namespace ElMago
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(440, 600);
+            ClientSize = new Size(440, 640);
             BackColor = Noche;
             ForeColor = Color.White;
             Font = new Font("Segoe UI", 10f);
@@ -48,14 +49,17 @@ namespace ElMago
             lblRed.ForeColor = Color.White; lblRed.Font = new Font("Segoe UI", 10f); lblRed.AutoSize = false;
             Agregar(lblRed, 20, ref y, 62);
 
-            Agregar(Etiqueta("PIN PARA EMPAREJAR UN CELULAR", 8.5f, Durazno, true), 20, ref y, 20);
-            lblPin.Font = new Font("Consolas", 26f, FontStyle.Bold); lblPin.ForeColor = Durazno; lblPin.AutoSize = false;
-            lblPin.SetBounds(20, y, 230, 46); Controls.Add(lblPin);
-            var btnPin = Boton("Nuevo PIN", false);
-            btnPin.SetBounds(270, y + 6, 150, 34);
-            btnPin.Click += (o, e) => { cfg.CambiarPin(); Refrescar(); };
-            Controls.Add(btnPin);
-            y += 54;
+            Agregar(Etiqueta("EMPAREJAR UN CELULAR", 8.5f, Durazno, true), 20, ref y, 20);
+            lblCodigo.Font = new Font("Consolas", 17f, FontStyle.Bold); lblCodigo.ForeColor = Durazno; lblCodigo.AutoSize = false;
+            Agregar(lblCodigo, 20, ref y, 36);
+            btnEmparejar = Boton("Emparejar celular", true);
+            btnEmparejar.SetBounds(20, y, 190, 34);
+            btnEmparejar.Click += (o, e) => { if (srv.CodigoVigente() == null) srv.AbrirEmparejar(); else srv.CerrarEmparejar(); };
+            Controls.Add(btnEmparejar);
+            lblQueda.ForeColor = Crema; lblQueda.AutoSize = false; lblQueda.Font = new Font("Segoe UI", 9f);
+            lblQueda.SetBounds(220, y, 200, 34); lblQueda.TextAlign = ContentAlignment.MiddleLeft;
+            Controls.Add(lblQueda);
+            y += 46;
 
             Agregar(Etiqueta("ESTADO", 8.5f, Durazno, true), 20, ref y, 20);
             lblEstado.Font = new Font("Segoe UI", 11f, FontStyle.Bold); lblEstado.AutoSize = false;
@@ -99,6 +103,10 @@ namespace ElMago
             lock (srv.Historial) txtLog.Lines = srv.Historial.ToArray();
             srv.Registro += linea => EnUi(() => AgregarLog(linea));
             srv.CambioConexiones += () => EnUi(() => { Refrescar(); AvisarConexion(); });
+            srv.CambioEmparejar += () => EnUi(RefrescarCodigo);
+            var relojCodigo = new System.Windows.Forms.Timer { Interval = 1000 };
+            relojCodigo.Tick += (o, e) => RefrescarCodigo();
+            relojCodigo.Start();
             NetworkChange.NetworkAddressChanged += (o, e) => EnUi(Refrescar);
 
             var reloj = new System.Windows.Forms.Timer { Interval = 30000 };
@@ -156,11 +164,28 @@ namespace ElMago
             catch { return new string[0]; }
         }
 
+        /// <summary>Código para emparejar: visible solo mientras está abierto (2 minutos, un solo uso).</summary>
+        void RefrescarCodigo()
+        {
+            string c = srv.CodigoVigente();
+            if (c == null)
+            {
+                lblCodigo.Text = "—";
+                lblQueda.Text = "Pulsa el botón y escribe el código en el celular.";
+                btnEmparejar.Text = "Emparejar celular";
+                return;
+            }
+            lblCodigo.Text = Codigo.Mostrar(c);
+            var t = srv.TiempoParaEmparejar();
+            lblQueda.Text = "Cierra en " + (int)t.TotalMinutes + ":" + t.Seconds.ToString("00") + ". Sirve una sola vez.";
+            btnEmparejar.Text = "Cancelar";
+        }
+
         void Refrescar()
         {
             var ips = Direcciones();
             lblRed.Text = Environment.MachineName + "\n" + (ips.Length == 0 ? "Sin red: conecta el PC al Wi-Fi." : string.Join("\n", ips.Take(2)));
-            lblPin.Text = cfg.Pin.Substring(0, 3) + " " + cfg.Pin.Substring(3);
+            RefrescarCodigo();
             string[] con;
             lock (srv.Conectados) con = srv.Conectados.ToArray();
             if (cfg.Pausado) { lblEstado.Text = "En pausa"; lblEstado.ForeColor = Durazno; }
@@ -220,7 +245,7 @@ namespace ElMago
                 return;
             }
             cfg.Olvidar(porOlvidar.Id);
-            AgregarLog(DateTime.Now.ToString("HH:mm:ss") + "  Olvidado: " + porOlvidar.Nombre + ". Tendrá que emparejarse otra vez con el PIN.");
+            AgregarLog(DateTime.Now.ToString("HH:mm:ss") + "  Olvidado: " + porOlvidar.Nombre + ". Tendrá que emparejarse otra vez con un código nuevo.");
             CancelarOlvidar();
             Refrescar();
         }

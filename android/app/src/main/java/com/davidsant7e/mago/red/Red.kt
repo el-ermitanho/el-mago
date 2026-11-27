@@ -90,17 +90,25 @@ object Red {
 
     class Rechazo(val motivo: String) : Exception(motivo)
 
-    /** Conexión abierta y autenticada con el PC. */
-    class Sesion(val socket: Socket, val entrada: BufferedReader, val salida: OutputStreamWriter, val pcId: String, val pcNombre: String) {
-        fun enviar(linea: String) = synchronized(salida) { salida.write(linea); salida.write("\n"); salida.flush() }
+    /** Conexión abierta, autenticada en los dos sentidos y cifrada con el PC. */
+    class Sesion(val socket: Socket, val entrada: BufferedReader, private val salida: OutputStreamWriter, private val canal: Canal, val pcId: String, val pcNombre: String) {
+        /** Manda un mensaje (se cifra y se firma). */
+        fun enviar(linea: String) = synchronized(salida) { salida.write(canal.cerrar(linea)); salida.write("\n"); salida.flush() }
+
+        /** Siguiente mensaje del PC en claro, o null si cerró. Lanza [CanalRoto] si alguien lo cambió. */
+        fun leer(): String? {
+            val l = entrada.readLine() ?: return null
+            val j = runCatching { JSONObject(l) }.getOrNull() ?: throw CanalRoto("Mensaje dañado")
+            return canal.abrir(j.optString("t"), if (j.has("q")) j.optLong("q") else null,
+                j.optString("iv", null), j.optString("c", null), j.optString("m", null))
+        }
+
         fun cerrar() = runCatching { socket.close() }
     }
 
-    /**
-     * Abre la conexión y responde el reto. Con [pin] empareja (devuelve la llave nueva en [alEmparejar]);
-     * si no, usa la [llave] guardada.
-     */
-    fun abrir(c: Context, n: Network, pc: Pc, almacen: Almacen, llave: String?, pin: String?, alEmparejar: (String) -> Unit = {}): Sesion {
+    private class Saludo(val s: Socket, val ent: BufferedReader, val sal: OutputStreamWriter, val reto: String, val pcId: String, val pcNombre: String)
+
+    private fun saludar(n: Network, pc: Pc): Saludo {
         val s = conectar(n, pc.ip, pc.puerto)
         try {
             s.soTimeout = 8000
@@ -108,19 +116,65 @@ object Red {
             val sal = OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8)
             val reto = JSONObject(ent.readLine() ?: throw Rechazo("El PC cerró la conexión"))
             if (reto.optString("t") != "reto") throw Rechazo("Eso no parece El Mago")
-            val n0 = reto.getString("n")
-            val (tipo, clave) = if (pin != null) "par" to pin else "auth" to (llave ?: throw Rechazo("no-emparejado"))
-            sal.write(Protocolo.autenticar(tipo, almacen.idCelular, almacen.nombreCelular, Protocolo.firma(clave, n0)) + "\n")
-            sal.flush()
-            val r = JSONObject(ent.readLine() ?: throw Rechazo("El PC cerró la conexión"))
-            when (r.optString("t")) {
-                "ok" -> if (pin != null) alEmparejar(r.getString("llave"))
-                "rechazo" -> throw Rechazo(r.optString("m", "Rechazado"))
-                else -> throw Rechazo("Respuesta desconocida")
-            }
-            return Sesion(s, ent, sal, reto.optString("id"), reto.optString("pc", pc.nombre))
+            if (reto.optInt("v", 1) < Protocolo.VERSION) throw Rechazo("El Mago del PC es una versión vieja: actualízalo (git pull e Instalar.bat).")
+            val pcId = reto.optString("id")
+            // Si ya conocemos el PC, el que contesta debe decir que es ese mismo (y luego demostrarlo).
+            if (pc.id.isNotEmpty() && pcId != pc.id) throw Rechazo("Ese no es tu PC (otro equipo contestó en ${pc.ip}).")
+            return Saludo(s, ent, sal, reto.getString("n"), pcId, reto.optString("pc", pc.nombre))
         } catch (e: Exception) {
             runCatching { s.close() }
+            throw e
+        }
+    }
+
+    private fun responder(h: Saludo, tipo: String, clave: String, idCel: String, nombreCel: String, nonce: String): JSONObject {
+        val firma = Cifra.firmar(clave, if (tipo == "par") "par1" else "cel", h.reto, nonce, h.pcId, idCel)
+        h.sal.write(Protocolo.autenticar(tipo, idCel, nombreCel, nonce, firma) + "\n")
+        h.sal.flush()
+        val r = JSONObject(h.ent.readLine() ?: throw Rechazo("El PC cerró la conexión"))
+        when (r.optString("t")) {
+            "ok" -> {
+                // El PC también demuestra que tiene el código (al emparejar) o la llave (al conectar).
+                val esperada = Cifra.firmar(clave, if (tipo == "par") "par2" else "pc", h.reto, nonce, h.pcId, idCel)
+                if (!Cifra.iguales(esperada, r.optString("h"))) throw Rechazo("Ese no es tu PC: no pudo demostrar quién es.")
+                return r
+            }
+            "rechazo" -> throw Rechazo(when (val m = r.optString("m", "Rechazado")) {
+                "emparejar-cerrado" -> "En el PC pulsa «Emparejar celular» y escribe el código que aparece."
+                "version" -> "El PC espera otra versión de El Mago: actualiza la app."
+                else -> m
+            })
+            else -> throw Rechazo("Respuesta desconocida")
+        }
+    }
+
+    /**
+     * Empareja con el [codigo] que muestra el PC. Devuelve la llave (derivada, no viaja por la red)
+     * y el PC con su id verificado. Cierra la conexión al terminar.
+     */
+    fun emparejar(n: Network, pc: Pc, almacen: Almacen, codigo: String): Pair<Pc, String> {
+        val cod = Codigo.normalizar(codigo)
+        if (cod.length != Codigo.LARGO) throw Rechazo("El código tiene ${Codigo.LARGO} letras y números (como ABCD-EFGH-JKMN-PQRS).")
+        val h = saludar(n, pc.copy(id = ""))
+        try {
+            val nonce = Cifra.aleatorio(16)
+            responder(h, "par", cod, almacen.idCelular, almacen.nombreCelular, nonce)
+            val llave = Cifra.llaveDesdeCodigo(cod, h.reto, nonce, h.pcId, almacen.idCelular)
+            return Pc(h.pcNombre.ifBlank { pc.nombre }, pc.ip, pc.puerto, h.pcId) to llave
+        } finally {
+            runCatching { h.s.close() }
+        }
+    }
+
+    /** Abre la sesión con la [llave] guardada: autenticación en los dos sentidos y canal cifrado. */
+    fun abrir(n: Network, pc: Pc, almacen: Almacen, llave: String): Sesion {
+        val h = saludar(n, pc)
+        try {
+            val nonce = Cifra.aleatorio(16)
+            responder(h, "auth", llave, almacen.idCelular, almacen.nombreCelular, nonce)
+            return Sesion(h.s, h.ent, h.sal, Canal(llave, h.reto, nonce, false), h.pcId, h.pcNombre)
+        } catch (e: Exception) {
+            runCatching { h.s.close() }
             throw e
         }
     }

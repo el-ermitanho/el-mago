@@ -21,6 +21,7 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.davidsant7e.mago.red.Almacen
+import com.davidsant7e.mago.red.Codigo
 import com.davidsant7e.mago.red.Enlace
 import com.davidsant7e.mago.red.Estado
 import com.davidsant7e.mago.red.Pc
@@ -119,7 +120,7 @@ class MainActivity : Activity() {
     private fun refrescar() {
         val pc = almacen.pc
         lblPc.text = if (pc == null) "Ninguno todavía: pulsa «Buscar PC» con El Mago abierto en el PC."
-            else "${pc.nombre} · ${pc.ip}" + (if (almacen.llave == null) "\nFalta emparejar con el PIN" else "")
+            else "${pc.nombre} · ${pc.ip}" + (if (almacen.llave == null) "\nFalta emparejar con el código del PC" else "")
         val wifi = Red.wifi(this)
         val ip = wifi?.let { Red.miIp(this, it)?.first?.hostAddress }
         lblWifi.text = if (wifi == null) "Este celular no está en un Wi-Fi." else "Wi-Fi conectado" + (ip?.let { " · este celular: $it" } ?: "")
@@ -181,10 +182,10 @@ class MainActivity : Activity() {
                         .setPositiveButton("Escribir IP") { _, _ -> pedirIp() }
                         .setNegativeButton("Cerrar", null)
                         .show()
-                } else if (lista.size == 1) pedirPin(lista[0])
+                } else if (lista.size == 1) pedirCodigo(lista[0])
                 else AlertDialog.Builder(this)
                     .setTitle("Elige tu PC")
-                    .setItems(lista.map { "${it.nombre}  ·  ${it.ip}" }.toTypedArray()) { _, i -> pedirPin(lista[i]) }
+                    .setItems(lista.map { "${it.nombre}  ·  ${it.ip}" }.toTypedArray()) { _, i -> pedirCodigo(lista[i]) }
                     .show()
             }
         }.start()
@@ -199,35 +200,32 @@ class MainActivity : Activity() {
             .setPositiveButton("Seguir") { _, _ ->
                 val d = Protocolo.leerDireccion(campo.text.toString())
                 if (d == null) aviso("Esa IP no es válida (ejemplo: 192.168.1.142)")
-                else pedirPin(Pc("PC", d.first, d.second, ""))
+                else pedirCodigo(Pc("PC", d.first, d.second, ""))
             }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
-    private fun pedirPin(pc: Pc) {
-        val campo = EditText(this).apply { hint = "123456"; inputType = InputType.TYPE_CLASS_NUMBER }
+    private fun pedirCodigo(pc: Pc) {
+        val campo = EditText(this).apply {
+            hint = "ABCD-EFGH-JKMN-PQRS"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
         AlertDialog.Builder(this)
             .setTitle("Emparejar con ${pc.nombre}")
-            .setMessage("Escribe el PIN de 6 cifras que muestra El Mago en el PC.")
+            .setMessage("En el PC pulsa «Emparejar celular» y escribe aquí el código que aparece (16 letras y números; sirve una vez y dura 2 minutos).")
             .setView(contenedor(campo))
-            .setPositiveButton("Emparejar") { _, _ -> emparejar(pc, campo.text.toString().filter { it.isDigit() }) }
+            .setPositiveButton("Emparejar") { _, _ -> emparejar(pc, campo.text.toString()) }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
-    private fun emparejar(pc: Pc, pin: String) {
-        if (pin.length != 6) { aviso("El PIN tiene 6 cifras."); return }
+    private fun emparejar(pc: Pc, codigo: String) {
+        if (!Codigo.valido(codigo)) { aviso("El código tiene 16 letras y números, como ABCD-EFGH-JKMN-PQRS."); return }
         val red = Red.wifi(this) ?: run { aviso("Sin Wi-Fi."); return }
         Thread {
-            val r = runCatching {
-                var llave: String? = null
-                val s = Red.abrir(this, red, pc, almacen, null, pin) { llave = it }
-                val nombre = s.pcNombre.ifBlank { pc.nombre }
-                runCatching { s.enviar(Protocolo.ADIOS) }
-                s.cerrar()
-                Pc(nombre, pc.ip, pc.puerto, s.pcId) to llave!!
-            }
+            val r = runCatching { Red.emparejar(red, pc, almacen, codigo) }
             runOnUiThread {
                 r.onSuccess { (p, llave) ->
                     almacen.pc = p
@@ -251,7 +249,7 @@ class MainActivity : Activity() {
     private fun olvidar() {
         if (almacen.pc == null) return
         AlertDialog.Builder(this)
-            .setMessage("¿Olvidar el PC? Tendrás que emparejar otra vez con el PIN.")
+            .setMessage("¿Olvidar el PC? Tendrás que emparejar otra vez con un código nuevo.")
             .setPositiveButton("Olvidar") { _, _ ->
                 almacen.pc = null
                 Enlace.despertar()

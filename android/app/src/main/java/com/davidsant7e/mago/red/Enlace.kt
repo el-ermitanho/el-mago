@@ -110,7 +110,7 @@ object Enlace {
 
                 poner(Estado.Conectando(pc.nombre, null))
                 val s = try {
-                    Red.abrir(c, red, pc, almacen, llave, null)
+                    Red.abrir(red, pc, almacen, llave)
                 } catch (e: Red.Rechazo) {
                     Registro.evento("CONEXION", "rechazo", "motivo" to e.motivo, "pc" to pc.nombre)
                     if (e.motivo == "no-emparejado" || e.motivo == "llave-invalida") {
@@ -163,7 +163,7 @@ object Enlace {
         try {
             s.socket.soTimeout = 45_000
             while (true) {
-                val l = s.entrada.readLine() ?: break
+                val l = s.leer() ?: break // descifra y comprueba la firma; si alguien cambió algo, corta
                 val j = runCatching { JSONObject(l) }.getOrNull() ?: continue
                 when (j.optString("t")) {
                     "pong" -> poner(Estado.Conectado(s.pcNombre, j.optString("ventana"), j.optBoolean("pausado")))
@@ -171,6 +171,8 @@ object Enlace {
                     "rechazo" -> { avisar(j.optString("m")); break }
                 }
             }
+        } catch (e: CanalRoto) {
+            Registro.evento("CONEXION", "canal-roto", "motivo" to e.message)
         } catch (_: Exception) {
         } finally {
             s.cerrar()

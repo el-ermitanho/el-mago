@@ -1,5 +1,5 @@
-﻿// Pruebas de El Mago (Windows) sin tocar el teclado real: mcs + mono.
-//   mcs -r:System.Web.Extensions.dll -r:System.Security.dll -out:p.exe ../src/Protocolo.cs ../src/Config.cs ../src/Servidor.cs ../src/Teclado.cs Pruebas.cs && mono p.exe
+﻿// Pruebas de El Mago (Windows, protocolo 2) sin tocar el teclado real: mcs + mono.
+//   mcs -langversion:5 -r:System.Web.Extensions.dll -r:System.Security.dll -r:System.Core.dll -out:p.exe ../src/Protocolo.cs ../src/Config.cs ../src/Servidor.cs ../src/Teclado.cs Pruebas.cs && mono p.exe
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -11,6 +11,8 @@ using ElMago;
 static class Pruebas
 {
     const string VectorHmac = "f6ced6f4883ffc0981a6b9945819f680102b43097ad8ef7a0df9bde06fb3d2e4";
+    const string VectorPar1 = "3a4c33df0fee8038d06883b93d4872987a35209d8f2288f92740df977071ef44";
+    const string VectorLlave = "17539013a53ca921621122d4a01572afe7342c8397be5b99f70e54ffcd072dd3";
     static int ok, mal;
     static void Si(bool c, string nombre) { if (c) ok++; else { mal++; Console.WriteLine("FALLA: " + nombre); } }
 
@@ -19,7 +21,7 @@ static class Pruebas
         // Firma: vector fijo, el mismo que prueba la app Android (MagoProtocoloTest.kt)
         Si(Protocolo.Firma("123456", "abc") == VectorHmac, "firma igual a la de Android");
         Console.WriteLine("Vector HMAC(\"123456\",\"abc\") = " + Protocolo.Firma("123456", "abc"));
-        Si(Protocolo.NuevoPin().Length == 6, "PIN de 6");
+        Si(Codigo.Nuevo().Length == 16 && Codigo.Normalizar(Codigo.Nuevo()).Length == 16, "código de 16");
         Si(Protocolo.IgualesSeguro("ab", "ab") && !Protocolo.IgualesSeguro("ab", "ac") && !Protocolo.IgualesSeguro("ab", null), "comparación");
         Si(Protocolo.NombreSeguro("Moto\u0007rola\n", "x") == "Motorola", "nombre limpio");
 
@@ -40,61 +42,110 @@ static class Pruebas
         Si(Traductor.Acciones(Protocolo.Leer("{\"t\":\"otra\"}")) == null, "tipo desconocido");
         Si(Protocolo.Leer("no es json") == null && Protocolo.Leer("[1,2]") == null, "json malo");
 
-        // Freno de PIN
-        var f = new FrenoPin(); var t0 = new DateTime(2026, 1, 1);
-        for (int i = 0; i < 5; i++) f.Fallo(t0);
-        Si(f.Bloqueado(t0.AddSeconds(30)) && !f.Bloqueado(t0.AddSeconds(61)), "freno de PIN");
+        // Código para emparejar
+        Si(Codigo.Normalizar("abcd-efgh oil 0123") == "ABCDEFGH011" + "0123", "código normalizado (O→0, I/L→1)");
+        Si(Codigo.Mostrar("ABCDEFGHJKMNPQRS") == "ABCD-EFGH-JKMN-PQRS", "código en grupos");
+        var vistos = new HashSet<char>(); for (int i = 0; i < 50; i++) foreach (var ch in Codigo.Nuevo()) vistos.Add(ch);
+        Si(vistos.Count > 25 && vistos.IsSubsetOf(Codigo.Alfabeto), "código usa el alfabeto");
+
+        // Vectores fijos (los mismos que prueba la app Android en CifraTest.kt)
+        Si(Cifra.Firmar("ABCDEFGHJKMNPQRS", "par1", "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100", "pc000001", "celular01") == VectorPar1, "vector par1");
+        Si(Cifra.LlaveDesdeCodigo("ABCDEFGHJKMNPQRS", "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100", "pc000001", "celular01") == VectorLlave, "vector llave");
+        Console.WriteLine("Vector par1 = " + Cifra.Firmar("ABCDEFGHJKMNPQRS", "par1", "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100", "pc000001", "celular01"));
+        Console.WriteLine("Vector llave = " + Cifra.LlaveDesdeCodigo("ABCDEFGHJKMNPQRS", "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100", "pc000001", "celular01"));
+
+        // Canal: ida y vuelta, firma, orden y dirección
+        var cpc = new Canal("llave", "r", "n", true); var ccel = new Canal("llave", "r", "n", false);
+        string m1 = ccel.Cerrar("{\"t\":\"texto\",\"s\":\"Hola ñ 😀\"}");
+        Si(!m1.Contains("Hola"), "el texto no va en claro");
+        Si(cpc.Abrir(Protocolo.Leer(m1)) == "{\"t\":\"texto\",\"s\":\"Hola ñ 😀\"}", "canal ida");
+        Si(Lanza(() => cpc.Abrir(Protocolo.Leer(m1))), "repetido se rechaza");
+        string m2 = ccel.Cerrar("x"), m3 = ccel.Cerrar("y");
+        Si(Lanza(() => cpc.Abrir(Protocolo.Leer(m3))), "fuera de orden se rechaza");
+        var cpc2 = new Canal("llave", "r", "n", true); var ccel2 = new Canal("llave", "r", "n", false);
+        string mc = ccel2.Cerrar("abc"); var dm = Protocolo.Leer(mc); dm["c"] = Convert.ToBase64String(new byte[16]);
+        Si(Lanza(() => cpc2.Abrir(dm)), "cambiado se rechaza");
+        Si(Lanza(() => ccel2.Abrir(Protocolo.Leer(ccel2.Cerrar("eco")))), "reflejado se rechaza");
+        Si(Lanza(() => new Canal("otra", "r", "n", true).Abrir(Protocolo.Leer(new Canal("llave", "r", "n", false).Cerrar("z")))), "otra llave se rechaza");
+        Si(Lanza(() => new Canal("llave", "r2", "n", true).Abrir(Protocolo.Leer(new Canal("llave", "r", "n", false).Cerrar("z")))), "otra conexión se rechaza");
+        Si(Lanza(() => cpc.Abrir(Protocolo.Leer("{\"t\":\"texto\",\"s\":\"x\"}"))), "mensaje en claro se rechaza");
+
+        // Freno por IP
+        var f = new FrenoPorIp(); var t0 = new DateTime(2026, 1, 1);
+        for (int i = 0; i < 5; i++) f.Fallo("10.0.0.9", t0);
+        Si(f.Bloqueado("10.0.0.9", t0.AddSeconds(30)) && !f.Bloqueado("10.0.0.9", t0.AddSeconds(61)), "freno por IP");
+        Si(!f.Bloqueado("10.0.0.5", t0.AddSeconds(30)), "otra IP no queda bloqueada");
 
         // Servidor real por TCP con teclado simulado
         Config.Proteger = s => "P:" + s; Config.Desproteger = s => s.Substring(2);
-        string ruta = Path.Combine(Path.GetTempPath(), "mago-prueba-" + Guid.NewGuid().ToString("N"), "config.json");
+        string carpeta = Path.Combine(Path.GetTempPath(), "mago-prueba-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(carpeta);
+        string ruta = Path.Combine(carpeta, "config.json");
+        File.WriteAllText(ruta, "{\"Pin\":\"123456\",\"IdPc\":\"pcviejo1\",\"Pausado\":false,\"Dispositivos\":[{\"Id\":\"viejo-0001\",\"Nombre\":\"Viejo\",\"Llave\":\"P:abc\"}]}");
         var cfg = Config.Cargar(ruta);
-        Si(File.Exists(ruta) && cfg.Pin.Length == 6, "config creada");
+        Si(cfg.IdPc == "pcviejo1" && cfg.Dispositivos.Count == 0 && cfg.Protocolo == Protocolo.Version, "config vieja: se conservan los ajustes y se olvidan las llaves v1");
         var srv = new Servidor(cfg);
         var escrito = new List<string>();
         srv.Escribir = acc => { lock (escrito) escrito.Add(acc.ToString() + (acc.Texto != null ? ":" + acc.Texto : "")); };
         srv.Ventana = () => "Bloc de notas";
         srv.Registro += s => Console.WriteLine("  [srv] " + s);
+        var reloj = new DateTime(2026, 11, 27, 10, 0, 0);
+        srv.Ahora = () => reloj;
         int puerto = 48800 + new Random().Next(500);
         srv.Iniciar(puerto, puerto + 1);
 
-        // PIN malo
-        var r = Sesion(puerto, "par", "telefono-1234", "000000", null);
-        Si(r[0] == "rechazo", "PIN malo rechazado");
-        // Emparejar
-        string llave = null;
-        r = Sesion(puerto, "par", "telefono-1234", cfg.Pin, c =>
+        // Emparejar cerrado
+        var r = CelularPrueba.Conectar(puerto, "par", "telefono-1234", "ABCDEFGHJKMNPQRS", null);
+        Si(r.Rechazo == "emparejar-cerrado", "emparejar cerrado por defecto");
+        // Código malo
+        string cod = srv.AbrirEmparejar();
+        r = CelularPrueba.Conectar(puerto, "par", "telefono-1234", "0000000000000000", null);
+        Si(r.Rechazo == "Código incorrecto", "código malo rechazado");
+        // Emparejar bien (escrito con minúsculas y guiones)
+        r = CelularPrueba.Conectar(puerto, "par", "telefono-1234", Codigo.Mostrar(cod).ToLowerInvariant(), c =>
         {
-            Enviar(c, "{\"t\":\"texto\",\"s\":\"Hola\"}");
-            Enviar(c, "{\"t\":\"ping\"}");
+            c.Enviar("{\"t\":\"texto\",\"s\":\"Hola\"}");
+            c.Enviar("{\"t\":\"ping\"}");
         });
-        Si(r[0] == "ok", "emparejado");
-        llave = r[1];
-        Si(llave != null && llave.Length == 64, "llave de 64 hex");
-        Si(r[2].Contains("Bloc de notas"), "pong con ventana");
+        Si(r.Ok && r.PcVerificado, "emparejado y el PC demostró tener el código");
+        string llave = r.Llave;
+        Si(llave != null && llave.Length == 64, "llave de 64 hex derivada");
+        Si(r.Respuestas.Count > 0 && r.Respuestas[0] == "pong:Bloc de notas", "pong cifrado con ventana");
         Thread.Sleep(100);
         lock (escrito) Si(escrito.Count == 1 && escrito[0] == "Texto(4):Hola", "texto escrito");
+        Si(srv.CodigoVigente() == null, "el código sirve una sola vez");
         // Reconectar con la llave
-        r = Sesion(puerto, "auth", "telefono-1234", llave, c =>
+        r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", llave, c =>
         {
-            Enviar(c, "{\"t\":\"tecla\",\"k\":\"enter\"}");
-            Enviar(c, "{\"t\":\"ping\"}");
+            c.Enviar("{\"t\":\"tecla\",\"k\":\"enter\"}");
+            c.Enviar("{\"t\":\"ping\"}");
         });
-        Si(r[0] == "ok", "auth con llave");
+        Si(r.Ok && r.PcVerificado, "auth con llave y PC verificado");
         Thread.Sleep(100);
         lock (escrito) Si(escrito.Count == 2, "tecla escrita");
+        // Mensaje en claro dentro de la sesión: se corta y no se escribe
+        r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", llave, c => { c.EnviarEnClaro("{\"t\":\"texto\",\"s\":\"intruso\"}"); });
+        Thread.Sleep(100);
+        lock (escrito) Si(escrito.Count == 2, "mensaje sin cifrar no se escribe");
         // Llave mala
-        r = Sesion(puerto, "auth", "telefono-1234", "otra", null);
-        Si(r[0] == "rechazo", "llave mala rechazada");
+        r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", new string('0', 64), null);
+        Si(r.Rechazo == "llave-invalida", "llave mala rechazada");
+        // Versión vieja
+        r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", llave, null, 1);
+        Si(r.Rechazo == "version", "app vieja: pide actualizar");
         // Pausa
         cfg.Pausado = true;
-        r = Sesion(puerto, "auth", "telefono-1234", llave, c => { Enviar(c, "{\"t\":\"texto\",\"s\":\"x\"}"); });
-        Si(r.Count > 1 && r[1] == "error", "pausa avisa");
+        r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", llave, c => { c.Enviar("{\"t\":\"texto\",\"s\":\"x\"}"); });
+        Si(r.Respuestas.Count > 0 && r.Respuestas[0] == "error", "pausa avisa");
         cfg.Pausado = false;
+        // El código vence a los 2 minutos
+        srv.AbrirEmparejar();
+        reloj = reloj.AddMinutes(2).AddSeconds(1);
+        Si(srv.CodigoVigente() == null, "el código vence a los 2 minutos");
         // Olvidado
         cfg.Olvidar("telefono-1234");
-        r = Sesion(puerto, "auth", "telefono-1234", llave, null);
-        Si(r[0] == "rechazo", "olvidado ya no entra");
+        r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", llave, null);
+        Si(r.Rechazo == "no-emparejado", "olvidado ya no entra");
         // Descubrimiento UDP
         using (var u = new UdpClient())
         {
@@ -105,53 +156,94 @@ static class Pruebas
             var resp = Protocolo.Leer(Encoding.UTF8.GetString(u.Receive(ref ep)));
             Si(Protocolo.Texto(resp, "t") == "pc" && Protocolo.Entero(resp, "puerto", 0, 0, 70000) == puerto, "descubrimiento UDP");
         }
+        // Tope por IP: 3 conexiones abiertas sin autenticar ocupan solo el cupo de esa IP
+        var ocupadas = new List<TcpClient>();
+        for (int i = 0; i < Servidor.MaxPorIp; i++) { var oc = new TcpClient(); oc.Connect(System.Net.IPAddress.Loopback, puerto); ocupadas.Add(oc); }
+        Thread.Sleep(200);
+        bool cuartaCerrada = false;
+        try
+        {
+            var cuarta = new TcpClient(); cuarta.Connect(System.Net.IPAddress.Loopback, puerto);
+            cuarta.ReceiveTimeout = 2000;
+            cuartaCerrada = new StreamReader(cuarta.GetStream()).ReadLine() == null;
+            cuarta.Close();
+        }
+        catch (IOException) { cuartaCerrada = true; }
+        catch (SocketException) { cuartaCerrada = true; }
+        Si(cuartaCerrada, "más de 3 conexiones desde una IP se cierran");
+        foreach (var oc in ocupadas) oc.Close();
+        Thread.Sleep(300);
         // Línea gigante: el servidor corta sin caerse
         try
         {
-            using (var c = new TcpClient("127.0.0.1", puerto))
+            using (var c = new TcpClient())
             {
+                c.Connect(System.Net.IPAddress.Loopback, puerto);
                 var s = c.GetStream();
                 var big = Encoding.UTF8.GetBytes(new string('a', Protocolo.MaxLinea + 10));
                 s.Write(big, 0, big.Length);
             }
         }
         catch { }
-        r = Sesion(puerto, "par", "telefono-5678", cfg.Pin, null);
-        Si(r[0] == "ok", "sigue vivo tras abuso");
+        Thread.Sleep(200);
+        cod = srv.AbrirEmparejar();
+        r = CelularPrueba.Conectar(puerto, "par", "telefono-5678", cod, null);
+        Si(r.Ok, "sigue vivo tras abuso");
 
         srv.Detener();
         Console.WriteLine(ok + " OK, " + mal + " fallas");
         return mal == 0 ? 0 : 1;
     }
 
-    static void Enviar(StreamWriter w, string s) { w.WriteLine(s); }
+    static bool Lanza(Action a) { try { a(); return false; } catch (CanalRoto) { return true; } catch (Exception) { return true; } }
+}
 
-    /// <summary>Se conecta como el celular. Devuelve: [t de respuesta auth, llave?, respuestas siguientes...]</summary>
-    static List<string> Sesion(int puerto, string tipo, string id, string clave, Action<StreamWriter> cuerpo)
+/// <summary>Hace de celular con el protocolo 2 (como Red.kt), para probar el servidor por TCP.</summary>
+class CelularPrueba
+{
+    public bool Ok, PcVerificado;
+    public string Rechazo, Llave;
+    public readonly List<string> Respuestas = new List<string>();
+    StreamWriter w; Canal canal;
+
+    public void Enviar(string claro) { w.WriteLine(canal.Cerrar(claro)); }
+    public void EnviarEnClaro(string linea) { w.WriteLine(linea); }
+
+    public static CelularPrueba Conectar(int puerto, string tipo, string id, string clave, Action<CelularPrueba> cuerpo, int version = Protocolo.Version)
     {
-        var res = new List<string>();
-        using (var c = new TcpClient("127.0.0.1", puerto))
+        var res = new CelularPrueba();
+        using (var c = new TcpClient())
         {
+            c.Connect(System.Net.IPAddress.Loopback, puerto);
             c.ReceiveTimeout = 2000;
             var s = c.GetStream();
             var lr = new StreamReader(s, new UTF8Encoding(false));
-            var w = new StreamWriter(s, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+            res.w = new StreamWriter(s, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
             var reto = Protocolo.Leer(lr.ReadLine());
-            string n = Protocolo.Texto(reto, "n");
-            w.WriteLine("{\"t\":\"" + tipo + "\",\"id\":\"" + id + "\",\"nombre\":\"Motorola\",\"h\":\"" + Protocolo.Firma(clave, n) + "\"}");
+            string n = Protocolo.Texto(reto, "n"), idPc = Protocolo.Texto(reto, "id");
+            string nc = Protocolo.Aleatorio(16);
+            if (tipo == "par") clave = Codigo.Normalizar(clave);
+            var m = Protocolo.Msg(tipo);
+            m["id"] = id; m["nombre"] = "Motorola"; m["nc"] = nc; m["v"] = version;
+            m["h"] = Cifra.Firmar(clave, tipo == "par" ? "par1" : "cel", n, nc, idPc, id);
+            res.w.WriteLine(Protocolo.ACadena(m));
             var resp = Protocolo.Leer(lr.ReadLine());
-            res.Add(Protocolo.Texto(resp, "t"));
-            if (tipo == "par") res.Add(Protocolo.Texto(resp, "llave"));
-            if (res[0] != "ok" || cuerpo == null) return res;
-            cuerpo(w);
+            if (Protocolo.Texto(resp, "t") != "ok") { res.Rechazo = Protocolo.Texto(resp, "m"); return res; }
+            res.Ok = true;
+            string esperada = Cifra.Firmar(clave, tipo == "par" ? "par2" : "pc", n, nc, idPc, id);
+            res.PcVerificado = Protocolo.IgualesSeguro(esperada, Protocolo.Texto(resp, "h"));
+            res.Llave = tipo == "par" ? Cifra.LlaveDesdeCodigo(clave, n, nc, idPc, id) : clave;
+            res.canal = new Canal(res.Llave, n, nc, false);
+            if (cuerpo == null) return res;
+            cuerpo(res);
             try
             {
                 string l;
                 while ((l = lr.ReadLine()) != null)
                 {
-                    var m = Protocolo.Leer(l);
-                    res.Add(Protocolo.Texto(m, "t") == "pong" ? "pong:" + Protocolo.Texto(m, "ventana") : Protocolo.Texto(m, "t"));
-                    if (res.Count >= (tipo == "par" ? 3 : 2)) break;
+                    var mm = Protocolo.Leer(res.canal.Abrir(Protocolo.Leer(l)));
+                    res.Respuestas.Add(Protocolo.Texto(mm, "t") == "pong" ? "pong:" + Protocolo.Texto(mm, "ventana") : Protocolo.Texto(mm, "t"));
+                    if (res.Respuestas.Count >= 1) break;
                 }
             }
             catch (IOException) { }

@@ -8,10 +8,10 @@ import javax.crypto.spec.SecretKeySpec
  * Solo Kotlin puro: se prueba sin Android.
  */
 object Protocolo {
-    const val VERSION = 1
+    const val VERSION = 2
     const val PUERTO_TCP = 47800
     const val PUERTO_DESCUBRIR = 47801
-    const val PREGUNTA = "MAGO?v1"
+    const val PREGUNTA = "MAGO?v2"
     const val MAX_TEXTO = 8000
 
     /** HMAC-SHA256(clave, reto) en hexadecimal minúsculo. Igual que en Windows. */
@@ -43,8 +43,9 @@ object Protocolo {
     const val PING = """{"t":"ping"}"""
     const val ADIOS = """{"t":"adios"}"""
 
-    fun autenticar(tipo: String, id: String, nombre: String, firma: String) =
-        """{"t":${json(tipo)},"id":${json(id)},"nombre":${json(nombre)},"h":${json(firma)}}"""
+    /** Respuesta al reto (protocolo 2): [tipo] "par" (con el código) o "auth" (con la llave). */
+    fun autenticar(tipo: String, id: String, nombre: String, nonce: String, firma: String) =
+        """{"t":${json(tipo)},"v":$VERSION,"id":${json(id)},"nombre":${json(nombre)},"nc":${json(nonce)},"h":${json(firma)}}"""
 
     /**
      * Mensajes para pasar de lo que el PC ya tiene ([antes]) a lo que hay ahora en el campo ([ahora]).

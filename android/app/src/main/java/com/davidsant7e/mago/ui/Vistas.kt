@@ -88,7 +88,7 @@ object Vistas {
         Estado.Apagado -> "Apagado" to GRIS
         Estado.SinWifi -> "Sin Wi-Fi: conéctate a la red de la casa" to DURAZNO
         Estado.SinPc -> "Falta elegir el PC" to DURAZNO
-        Estado.NoEmparejado -> "El PC no reconoce este celular: empareja otra vez con el PIN" to DURAZNO
+        Estado.NoEmparejado -> "El PC no reconoce este celular: empareja otra vez con el código del PC" to DURAZNO
         is Estado.Conectando -> ("Buscando ${e.pc}…" + (e.detalle?.let { "\n$it" } ?: "")) to GRIS
         is Estado.Conectado -> if (e.pausado) "${e.pc}: en pausa (desde el PC)" to DURAZNO
             else ("Conectado a ${e.pc}" + (if (e.ventana.isNotBlank()) "\nEscribiendo en: ${e.ventana}" else "")) to VERDE

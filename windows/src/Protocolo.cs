@@ -12,11 +12,11 @@ namespace ElMago
     /// <summary>Constantes compartidas con la app Android (MagoProtocolo.kt).</summary>
     public static class Protocolo
     {
-        public const int Version = 1;
+        public const int Version = 2;
         public const int PuertoTcp = 47800;
         public const int PuertoDescubrir = 47801;
-        public const string Pregunta = "MAGO?v1";
-        public const int MaxLinea = 64 * 1024;     // un mensaje no puede pasar de 64 KB
+        public const string Pregunta = "MAGO?v2";
+        public const int MaxLinea = 96 * 1024;     // un mensaje no puede pasar de 96 KB (cifrado y en base64)
         public const int MaxTexto = 8000;           // caracteres por mensaje de texto
         public const int MaxRepetir = 200;          // teclas repetidas por mensaje
 
@@ -66,21 +66,6 @@ namespace ElMago
             return Hex(b);
         }
 
-        /// <summary>PIN de 6 cifras sin sesgo.</summary>
-        public static string NuevoPin()
-        {
-            var b = new byte[4];
-            using (var r = RandomNumberGenerator.Create())
-            {
-                while (true)
-                {
-                    r.GetBytes(b);
-                    uint n = BitConverter.ToUInt32(b, 0);
-                    if (n < 4294000000u) return (n % 1000000u).ToString("D6", CultureInfo.InvariantCulture);
-                }
-            }
-        }
-
         /// <summary>HMAC-SHA256(clave, reto) en hexadecimal minúsculo. Igual en Android.</summary>
         public static string Firma(string clave, string reto)
         {
@@ -118,27 +103,180 @@ namespace ElMago
         }
     }
 
-    /// <summary>Freno a los intentos de PIN: 5 errores seguidos bloquean el emparejamiento 60 s.</summary>
-    public class FrenoPin
+    /// <summary>
+    /// Freno a los intentos fallidos de emparejar, por dirección IP: 5 errores seguidos de una misma IP
+    /// la bloquean 60 s. Un equipo que se equivoca no bloquea a los demás.
+    /// </summary>
+    public class FrenoPorIp
     {
-        int fallos;
-        DateTime bloqueadoHasta = DateTime.MinValue;
+        class Cuenta { public int Fallos; public DateTime Hasta = DateTime.MinValue; }
+        readonly Dictionary<string, Cuenta> cuentas = new Dictionary<string, Cuenta>();
         public int MaxFallos = 5;
         public TimeSpan Bloqueo = TimeSpan.FromSeconds(60);
 
-        public bool Bloqueado(DateTime ahora) { lock (this) return ahora < bloqueadoHasta; }
-
-        public void Fallo(DateTime ahora)
+        public bool Bloqueado(string ip, DateTime ahora)
         {
-            lock (this)
+            lock (cuentas) { Cuenta c; return cuentas.TryGetValue(ip, out c) && ahora < c.Hasta; }
+        }
+
+        public void Fallo(string ip, DateTime ahora)
+        {
+            lock (cuentas)
             {
-                fallos++;
-                if (fallos >= MaxFallos) { bloqueadoHasta = ahora + Bloqueo; fallos = 0; }
+                if (cuentas.Count > 1000) cuentas.Clear(); // que nadie llene la memoria con IPs inventadas
+                Cuenta c;
+                if (!cuentas.TryGetValue(ip, out c)) { c = new Cuenta(); cuentas[ip] = c; }
+                c.Fallos++;
+                if (c.Fallos >= MaxFallos) { c.Hasta = ahora + Bloqueo; c.Fallos = 0; }
             }
         }
 
-        public void Exito() { lock (this) fallos = 0; }
+        public void Exito(string ip) { lock (cuentas) cuentas.Remove(ip); }
     }
+
+    /// <summary>
+    /// Código para emparejar: 16 caracteres al azar (80 bits) de un alfabeto sin letras que se confundan.
+    /// Se muestra como XXXX-XXXX-XXXX-XXXX, sirve una sola vez y solo mientras el usuario abre el emparejamiento.
+    /// Con 80 bits nadie lo adivina ni probando sin conexión con lo que vio pasar por la red.
+    /// </summary>
+    public static class Codigo
+    {
+        public const string Alfabeto = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // 32 símbolos, sin I L O U
+        public const int Largo = 16;
+
+        public static string Nuevo()
+        {
+            var b = new byte[Largo];
+            using (var r = RandomNumberGenerator.Create()) r.GetBytes(b);
+            var sb = new StringBuilder(Largo);
+            foreach (var x in b) sb.Append(Alfabeto[x & 31]); // 256 es múltiplo de 32: sin sesgo
+            return sb.ToString();
+        }
+
+        /// <summary>Lo que escribió la persona → código canónico (mayúsculas, sin guiones; O→0, I/L→1).</summary>
+        public static string Normalizar(string s)
+        {
+            var sb = new StringBuilder();
+            foreach (char c0 in (s ?? "").ToUpperInvariant())
+            {
+                char c = c0 == 'O' ? '0' : (c0 == 'I' || c0 == 'L') ? '1' : c0;
+                if (Alfabeto.IndexOf(c) >= 0) sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        public static string Mostrar(string c)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < c.Length; i++) { if (i > 0 && i % 4 == 0) sb.Append('-'); sb.Append(c[i]); }
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// Pruebas de identidad del protocolo v2. Ambas partes firman la misma «transcripción»
+    /// (etiqueta|reto del PC|nonce del celular|id del PC|id del celular), así una firma no sirve en otra conexión.
+    /// La llave del celular nunca viaja: los dos la derivan del código de emparejamiento.
+    /// </summary>
+    public static class Cifra
+    {
+        public static byte[] Hmac(byte[] clave, string mensaje)
+        {
+            using (var h = new HMACSHA256(clave)) return h.ComputeHash(Encoding.UTF8.GetBytes(mensaje));
+        }
+
+        public static string Transcripcion(string etiqueta, string retoPc, string nonceCel, string idPc, string idCel)
+        {
+            return etiqueta + "|" + retoPc + "|" + nonceCel + "|" + idPc + "|" + idCel;
+        }
+
+        /// <summary>Firma en hexadecimal con una clave de texto (código o llave).</summary>
+        public static string Firmar(string clave, string etiqueta, string retoPc, string nonceCel, string idPc, string idCel)
+        {
+            return Protocolo.Firma(clave, Transcripcion(etiqueta, retoPc, nonceCel, idPc, idCel));
+        }
+
+        /// <summary>Llave del celular, derivada del código al emparejar (64 hex).</summary>
+        public static string LlaveDesdeCodigo(string codigo, string retoPc, string nonceCel, string idPc, string idCel)
+        {
+            return Firmar(codigo, "llave", retoPc, nonceCel, idPc, idCel);
+        }
+    }
+
+    /// <summary>
+    /// Canal cifrado y firmado de una sesión (protocolo v2). Cada mensaje va como
+    /// {"t":"s","q":n,"iv":hex,"c":base64,"m":hex}: AES-256-CBC y luego HMAC-SHA256 sobre dirección, número,
+    /// iv y cifrado. El número sube de uno en uno: un mensaje repetido, cambiado o de otra conexión se rechaza.
+    /// </summary>
+    public class Canal
+    {
+        readonly byte[] cifrar, firmar;
+        readonly string dirSalida, dirEntrada;
+        long qSalida, qEntrada;
+
+        public Canal(string llave, string retoPc, string nonceCel, bool soyPc)
+        {
+            byte[] sesion = Cifra.Hmac(Encoding.UTF8.GetBytes(llave), "sesion|" + retoPc + "|" + nonceCel);
+            cifrar = Cifra.Hmac(sesion, "cifrar");
+            firmar = Cifra.Hmac(sesion, "firmar");
+            dirSalida = soyPc ? "pc>cel" : "cel>pc";
+            dirEntrada = soyPc ? "cel>pc" : "pc>cel";
+        }
+
+        string Mac(string dir, long q, string iv, string c)
+        {
+            return Protocolo.Hex(Cifra.Hmac(firmar, dir + "|" + q.ToString(CultureInfo.InvariantCulture) + "|" + iv + "|" + c));
+        }
+
+        public string Cerrar(string plano)
+        {
+            var iv = new byte[16];
+            using (var r = RandomNumberGenerator.Create()) r.GetBytes(iv);
+            byte[] datos = Encoding.UTF8.GetBytes(plano);
+            byte[] cifrado;
+            using (var aes = new AesManaged { Key = cifrar, IV = iv, Mode = CipherMode.CBC, Padding = PaddingMode.PKCS7 })
+            using (var t = aes.CreateEncryptor()) cifrado = t.TransformFinalBlock(datos, 0, datos.Length);
+            long q;
+            lock (this) q = ++qSalida;
+            string ivHex = Protocolo.Hex(iv), c = Convert.ToBase64String(cifrado);
+            var m = Protocolo.Msg("s");
+            m["q"] = q; m["iv"] = ivHex; m["c"] = c; m["m"] = Mac(dirSalida, q, ivHex, c);
+            return Protocolo.ACadena(m);
+        }
+
+        /// <summary>Devuelve el mensaje en claro, o lanza CanalRoto si el marco no es auténtico o llega fuera de orden.</summary>
+        public string Abrir(Dictionary<string, object> marco)
+        {
+            if (Protocolo.Texto(marco, "t") != "s") throw new CanalRoto("Mensaje sin cifrar en una sesión cifrada");
+            string ivHex = Protocolo.Texto(marco, "iv") ?? "", c = Protocolo.Texto(marco, "c") ?? "", mac = Protocolo.Texto(marco, "m") ?? "";
+            long q;
+            try { q = Convert.ToInt64(marco["q"], CultureInfo.InvariantCulture); } catch { throw new CanalRoto("Número inválido"); }
+            if (!Protocolo.IgualesSeguro(Mac(dirEntrada, q, ivHex, c), mac)) throw new CanalRoto("Firma inválida");
+            lock (this)
+            {
+                if (q != qEntrada + 1) throw new CanalRoto("Mensaje fuera de orden");
+                qEntrada = q;
+            }
+            byte[] iv = DeHex(ivHex);
+            byte[] datos = Convert.FromBase64String(c);
+            using (var aes = new AesManaged { Key = cifrar, IV = iv, Mode = CipherMode.CBC, Padding = PaddingMode.PKCS7 })
+            using (var t = aes.CreateDecryptor())
+            {
+                byte[] plano = t.TransformFinalBlock(datos, 0, datos.Length);
+                return new UTF8Encoding(false, true).GetString(plano);
+            }
+        }
+
+        static byte[] DeHex(string h)
+        {
+            if (h.Length != 32) throw new CanalRoto("IV inválido");
+            var b = new byte[16];
+            for (int i = 0; i < 16; i++) b[i] = byte.Parse(h.Substring(2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            return b;
+        }
+    }
+
+    public class CanalRoto : Exception { public CanalRoto(string m) : base(m) { } }
 
     /// <summary>Una acción de teclado ya validada, lista para el simulador.</summary>
     public class Accion

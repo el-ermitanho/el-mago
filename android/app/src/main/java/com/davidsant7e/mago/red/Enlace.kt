@@ -132,13 +132,18 @@ object Enlace {
                 ultimoFallo = null
                 val lector = Thread({ leer(s) }, "Mago-lector").apply { isDaemon = true; start() }
                 s.enviar(Protocolo.PING)
-                // Escribe lo que llegue a la cola; si no llega nada, hace ping para saber si el PC sigue ahí.
+                var ultimoPing = System.nanoTime()
+                // Escribe lo que llegue a la cola y hace ping cada tanto (también si no paran de llegar mensajes,
+                // como al mover el mouse): así se sabe si el PC sigue ahí y en qué ventana está.
                 while (lector.isAlive && hayUsuarios() && !Thread.currentThread().isInterrupted) {
-                    val m = cola.poll(if (rapido) 4 else 20, TimeUnit.SECONDS)
+                    val cada = if (rapido) 4L else 20L
+                    val m = cola.poll(cada, TimeUnit.SECONDS)
                     if (!rapido && pm?.isInteractive == false) break
-                    when (m) {
-                        null, DESPERTAR -> s.enviar(Protocolo.PING)
-                        else -> s.enviar(m)
+                    val mensaje = m?.takeIf { it != DESPERTAR }
+                    if (mensaje != null) s.enviar(mensaje)
+                    if (mensaje == null || System.nanoTime() - ultimoPing >= TimeUnit.SECONDS.toNanos(cada)) {
+                        s.enviar(Protocolo.PING)
+                        ultimoPing = System.nanoTime()
                     }
                 }
                 s.cerrar()

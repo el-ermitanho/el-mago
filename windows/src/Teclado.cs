@@ -1,4 +1,4 @@
-﻿// I · El Mago — escribe en la ventana activa con SendInput (como un teclado de verdad).
+﻿// I · El Mago — escribe en la ventana activa y mueve el mouse con SendInput (como un teclado y un mouse de verdad).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -27,6 +27,7 @@ namespace ElMago
         [StructLayout(LayoutKind.Sequential)]
         struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
 
+        const uint MOUSE_MOVE = 0x1, MOUSE_WHEEL = 0x800;
         const uint INPUT_KEYBOARD = 1, KEYEVENTF_EXTENDEDKEY = 0x1, KEYEVENTF_KEYUP = 0x2, KEYEVENTF_UNICODE = 0x4;
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -38,7 +39,8 @@ namespace ElMago
 
         static readonly HashSet<ushort> Extendidas = new HashSet<ushort> {
             Traductor.VK_LEFT, Traductor.VK_RIGHT, Traductor.VK_UP, Traductor.VK_DOWN, Traductor.VK_HOME,
-            Traductor.VK_END, Traductor.VK_PRIOR, Traductor.VK_NEXT, Traductor.VK_DELETE, Traductor.VK_LWIN };
+            Traductor.VK_END, Traductor.VK_PRIOR, Traductor.VK_NEXT, Traductor.VK_DELETE, Traductor.VK_LWIN,
+            Traductor.VK_INSERT, Traductor.VK_SNAPSHOT, Traductor.VK_VOLUME_MUTE, Traductor.VK_VOLUME_DOWN, Traductor.VK_VOLUME_UP, Traductor.VK_MEDIA_PLAY_PAUSE };
 
         static INPUT Vk(ushort vk, bool arriba)
         {
@@ -54,6 +56,25 @@ namespace ElMago
             i.u.ki.wScan = c;
             i.u.ki.dwFlags = KEYEVENTF_UNICODE | (arriba ? KEYEVENTF_KEYUP : 0);
             return i;
+        }
+
+        static INPUT Raton(uint banderas, int dx = 0, int dy = 0, int datos = 0)
+        {
+            var i = new INPUT { type = 0 }; // INPUT_MOUSE
+            i.u.mi.dx = dx; i.u.mi.dy = dy; i.u.mi.mouseData = unchecked((uint)datos); i.u.mi.dwFlags = banderas;
+            return i;
+        }
+
+        static uint Bandera(BotonMouse b, bool arriba)
+        {
+            uint bajar = b == BotonMouse.Izquierdo ? 0x2u : b == BotonMouse.Derecho ? 0x8u : 0x20u;
+            return arriba ? bajar << 1 : bajar; // «subir» es siempre la bandera siguiente
+        }
+
+        static void EnviarMouse(params INPUT[] l)
+        {
+            if (SendInput((uint)l.Length, l, Marshal.SizeOf(typeof(INPUT))) != l.Length)
+                throw new InvalidOperationException("Windows bloqueó el mouse (¿ventana de administrador o pantalla bloqueada?)");
         }
 
         /// <summary>
@@ -81,6 +102,12 @@ namespace ElMago
             var l = new List<INPUT>();
             switch (a.Clase)
             {
+                case Accion.Tipo.Mover: EnviarMouse(Raton(MOUSE_MOVE, a.Dx, a.Dy)); return;
+                case Accion.Tipo.Rueda: EnviarMouse(Raton(MOUSE_WHEEL, 0, 0, a.Dy)); return;
+                case Accion.Tipo.Boton:
+                    if (a.Gesto == GestoBoton.Clic) EnviarMouse(Raton(Bandera(a.Boton, false)), Raton(Bandera(a.Boton, true)));
+                    else EnviarMouse(Raton(Bandera(a.Boton, a.Gesto == GestoBoton.Subir)));
+                    return;
                 case Accion.Tipo.Texto:
                     foreach (char c in a.Texto)
                     {

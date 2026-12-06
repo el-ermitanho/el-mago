@@ -19,6 +19,8 @@ namespace ElMago
         public const int MaxLinea = 96 * 1024;     // un mensaje no puede pasar de 96 KB (cifrado y en base64)
         public const int MaxTexto = 8000;           // caracteres por mensaje de texto
         public const int MaxRepetir = 200;          // teclas repetidas por mensaje
+        public const int MaxMover = 2000;           // píxeles de mouse por mensaje
+        public const int MaxRueda = 1200;           // 120 = un paso de la rueda
 
         static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = MaxLinea };
 
@@ -278,17 +280,26 @@ namespace ElMago
 
     public class CanalRoto : Exception { public CanalRoto(string m) : base(m) { } }
 
-    /// <summary>Una acción de teclado ya validada, lista para el simulador.</summary>
+    public enum BotonMouse { Izquierdo, Derecho, Medio }
+    public enum GestoBoton { Clic, Bajar, Subir }
+
+    /// <summary>Una acción de teclado o mouse ya validada, lista para el simulador.</summary>
     public class Accion
     {
-        public enum Tipo { Texto, Tecla, Combo }
+        public enum Tipo { Texto, Tecla, Combo, Mover, Boton, Rueda }
         public Tipo Clase;
         public string Texto;          // para Texto
         public ushort Vk;             // para Tecla
         public int Repetir = 1;
         public List<ushort> Mods = new List<ushort>(); // para Combo
+        public int Dx, Dy;            // para Mover; Rueda usa Dy (positivo = hacia arriba)
+        public BotonMouse Boton;      // para Boton
+        public GestoBoton Gesto;
         public override string ToString()
         {
+            if (Clase == Tipo.Mover) return "Mover(" + Dx + "," + Dy + ")";
+            if (Clase == Tipo.Boton) return "Boton(" + Boton + "," + Gesto + ")";
+            if (Clase == Tipo.Rueda) return "Rueda(" + Dy + ")";
             if (Clase == Tipo.Texto) return "Texto(" + Texto.Length + ")";
             if (Clase == Tipo.Tecla) return "Tecla(" + Vk + "x" + Repetir + ")";
             return "Combo(" + string.Join("+", Mods) + "+" + Vk + ")";
@@ -301,7 +312,8 @@ namespace ElMago
         public const ushort VK_BACK = 0x08, VK_TAB = 0x09, VK_RETURN = 0x0D, VK_SHIFT = 0x10, VK_CONTROL = 0x11,
             VK_MENU = 0x12, VK_ESCAPE = 0x1B, VK_SPACE = 0x20, VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_END = 0x23,
             VK_HOME = 0x24, VK_LEFT = 0x25, VK_UP = 0x26, VK_RIGHT = 0x27, VK_DOWN = 0x28, VK_DELETE = 0x2E,
-            VK_LWIN = 0x5B, VK_F1 = 0x70;
+            VK_LWIN = 0x5B, VK_F1 = 0x70, VK_SNAPSHOT = 0x2C, VK_INSERT = 0x2D, VK_VOLUME_MUTE = 0xAD, VK_VOLUME_DOWN = 0xAE,
+            VK_VOLUME_UP = 0xAF, VK_MEDIA_PLAY_PAUSE = 0xB3, VK_OEM_PLUS = 0xBB, VK_OEM_MINUS = 0xBD;
 
         static readonly Dictionary<string, ushort> Teclas = Crear();
 
@@ -312,6 +324,8 @@ namespace ElMago
             d["delete"] = VK_DELETE; d["space"] = VK_SPACE; d["up"] = VK_UP; d["down"] = VK_DOWN;
             d["left"] = VK_LEFT; d["right"] = VK_RIGHT; d["home"] = VK_HOME; d["end"] = VK_END;
             d["pgup"] = VK_PRIOR; d["pgdn"] = VK_NEXT; d["win"] = VK_LWIN;
+            d["insert"] = VK_INSERT; d["printscreen"] = VK_SNAPSHOT; d["plus"] = VK_OEM_PLUS; d["minus"] = VK_OEM_MINUS;
+            d["mute"] = VK_VOLUME_MUTE; d["voldown"] = VK_VOLUME_DOWN; d["volup"] = VK_VOLUME_UP; d["playpause"] = VK_MEDIA_PLAY_PAUSE;
             for (int i = 1; i <= 12; i++) d["f" + i] = (ushort)(VK_F1 + i - 1);
             for (char c = 'a'; c <= 'z'; c++) d[c.ToString()] = (ushort)char.ToUpperInvariant(c);
             for (char c = '0'; c <= '9'; c++) d[c.ToString()] = (ushort)c;
@@ -337,8 +351,30 @@ namespace ElMago
             }
         }
 
+        static BotonMouse Boton(string b)
+        {
+            switch (b)
+            {
+                case "izq": return BotonMouse.Izquierdo;
+                case "der": return BotonMouse.Derecho;
+                case "medio": return BotonMouse.Medio;
+                default: throw new ArgumentException("Botón desconocido");
+            }
+        }
+
+        static GestoBoton Gesto(string a)
+        {
+            switch (a)
+            {
+                case "clic": return GestoBoton.Clic;
+                case "bajar": return GestoBoton.Bajar;
+                case "subir": return GestoBoton.Subir;
+                default: throw new ArgumentException("Gesto desconocido");
+            }
+        }
+
         /// <summary>
-        /// Convierte un mensaje en acciones. Devuelve null si el tipo no es de teclado.
+        /// Convierte un mensaje en acciones. Devuelve null si el tipo no es de teclado ni de mouse.
         /// Lanza ArgumentException si los datos son inválidos.
         /// </summary>
         public static List<Accion> Acciones(Dictionary<string, object> m)
@@ -365,7 +401,7 @@ namespace ElMago
                 {
                     string k = Protocolo.Texto(m, "k") ?? "";
                     var partes = k.Split('+');
-                    if (partes.Length < 2 || partes.Length > 4) throw new ArgumentException("Combinación inválida");
+                    if (partes.Length < 2 || partes.Length > 5) throw new ArgumentException("Combinación inválida");
                     var a = new Accion { Clase = Accion.Tipo.Combo };
                     for (int i = 0; i < partes.Length - 1; i++)
                     {
@@ -391,6 +427,22 @@ namespace ElMago
                     if (borrar > 0) lista.Add(new Accion { Clase = Accion.Tipo.Tecla, Vk = VK_BACK, Repetir = borrar });
                     if (s.Length > 0) lista.Add(new Accion { Clase = Accion.Tipo.Texto, Texto = s });
                     if (izq > 0) lista.Add(new Accion { Clase = Accion.Tipo.Tecla, Vk = VK_RIGHT, Repetir = izq });
+                    return lista;
+                }
+                case "mover":
+                {
+                    int x = Protocolo.Entero(m, "x", 0, -Protocolo.MaxMover, Protocolo.MaxMover);
+                    int y = Protocolo.Entero(m, "y", 0, -Protocolo.MaxMover, Protocolo.MaxMover);
+                    if (x != 0 || y != 0) lista.Add(new Accion { Clase = Accion.Tipo.Mover, Dx = x, Dy = y });
+                    return lista;
+                }
+                case "boton":
+                    lista.Add(new Accion { Clase = Accion.Tipo.Boton, Boton = Boton(Protocolo.Texto(m, "b")), Gesto = Gesto(Protocolo.Texto(m, "a")) });
+                    return lista;
+                case "rueda":
+                {
+                    int y = Protocolo.Entero(m, "y", 0, -Protocolo.MaxRueda, Protocolo.MaxRueda);
+                    if (y != 0) lista.Add(new Accion { Clase = Accion.Tipo.Rueda, Dy = y });
                     return lista;
                 }
                 default:

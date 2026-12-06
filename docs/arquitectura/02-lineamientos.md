@@ -7,7 +7,7 @@ Basados en la skill **modo-ub** de los Arcanos.
 2. **Un protocolo, dos implementaciones con las mismas pruebas.** Constantes, firma y formato iguales en C# y Kotlin, con vectores compartidos (HMAC fijo) y pruebas cruzadas (2003 ediciones de Kotlin aplicadas por C#).
 3. **Todo lo que llega por la red es no confiable.** Topes de tamaño, lista cerrada de teclas y modificadores, nombres limpiados (`NombreSeguro`), tipos desconocidos ignorados.
 4. **Seguridad por defecto, no por configuración.** Nada escribe en el PC sin un celular emparejado; los secretos se guardan cifrados (DPAPI en Windows, Android Keystore en el celular).
-5. **Sin dependencias.** Solo lo que trae el sistema (csc de .NET Framework, Android SDK).
+5. **Sin dependencias.** Solo lo que trae el sistema (csc de .NET Framework, Android SDK). Excepción: ZXing en Android ([ADR 0006](adr/0006-qr-para-emparejar.md)).
 
 ## Estándares
 | Tema | Windows | Android |

@@ -10,7 +10,7 @@ param([switch]$Consola, [switch]$Oculto)
 
 $ErrorActionPreference = "Stop"
 
-$fuentes = @("Protocolo.cs", "Config.cs", "Teclado.cs", "Servidor.cs", "App.cs") | ForEach-Object { Join-Path $PSScriptRoot "src\$_" }
+$fuentes = @("Protocolo.cs", "Config.cs", "Qr.cs", "Teclado.cs", "Servidor.cs", "App.cs") | ForEach-Object { Join-Path $PSScriptRoot "src\$_" }
 $icono = Join-Path $PSScriptRoot "assets\mago.ico"
 $bin = Join-Path $env:LOCALAPPDATA "ElMago"
 $exe = Join-Path $bin "ElMago.exe"

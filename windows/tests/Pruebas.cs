@@ -1,5 +1,5 @@
 ﻿// Pruebas de El Mago (Windows, protocolo 2) sin tocar el teclado real: mcs + mono.
-//   mcs -langversion:5 -r:System.Web.Extensions.dll -r:System.Security.dll -r:System.Core.dll -out:p.exe ../src/Protocolo.cs ../src/Config.cs ../src/Servidor.cs ../src/Teclado.cs Pruebas.cs && mono p.exe
+//   mcs -langversion:5 -r:System.Web.Extensions.dll -r:System.Security.dll -r:System.Core.dll -out:p.exe ../src/Protocolo.cs ../src/Config.cs ../src/Qr.cs ../src/Servidor.cs ../src/Teclado.cs Pruebas.cs && mono p.exe
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -41,6 +41,32 @@ static class Pruebas
         Si(a.Count == 4 && a[0].Vk == Traductor.VK_LEFT && a[1].Vk == Traductor.VK_BACK && a[2].Texto == "é" && a[3].Vk == Traductor.VK_RIGHT, "edición en medio");
         Si(Traductor.Acciones(Protocolo.Leer("{\"t\":\"otra\"}")) == null, "tipo desconocido");
         Si(Protocolo.Leer("no es json") == null && Protocolo.Leer("[1,2]") == null, "json malo");
+
+        // Mouse
+        a = Traductor.Acciones(Protocolo.Leer("{\"t\":\"mover\",\"x\":-3,\"y\":99999}"));
+        Si(a.Count == 1 && a[0].ToString() == "Mover(-3,2000)", "mover con signo y tope");
+        Si(Traductor.Acciones(Protocolo.Leer("{\"t\":\"mover\"}")).Count == 0, "mover cero no hace nada");
+        a = Traductor.Acciones(Protocolo.Leer("{\"t\":\"boton\",\"b\":\"der\",\"a\":\"clic\"}"));
+        Si(a[0].ToString() == "Boton(Derecho,Clic)", "clic derecho");
+        a = Traductor.Acciones(Protocolo.Leer("{\"t\":\"rueda\",\"y\":-120}"));
+        Si(a[0].ToString() == "Rueda(-120)", "rueda");
+        Si(Lanza(() => Traductor.Acciones(Protocolo.Leer("{\"t\":\"boton\",\"b\":\"x\",\"a\":\"clic\"}"))), "botón inválido");
+        Si(Lanza(() => Traductor.Acciones(Protocolo.Leer("{\"t\":\"boton\",\"b\":\"izq\"}"))), "gesto inválido");
+        // Atajos
+        a = Traductor.Acciones(Protocolo.Leer("{\"t\":\"combo\",\"k\":\"ctrl+d\"}"));
+        Si(a[0].Mods.Count == 1 && a[0].Mods[0] == Traductor.VK_CONTROL && a[0].Vk == 'D', "ctrl+d");
+        a = Traductor.Acciones(Protocolo.Leer("{\"t\":\"combo\",\"k\":\"ctrl+alt+shift+win+plus\"}"));
+        Si(a[0].Mods.Count == 4 && a[0].Vk == Traductor.VK_OEM_PLUS, "los cuatro modificadores");
+        // QR: igual al ejemplo que InvitacionTest.kt lee con ZXing
+        string inv = Invitacion.Texto(new[] { "192.168.1.142", "10.0.0.7" }, 47800, "ABCDEFGHJKMNPQRS");
+        Si(inv == "elmago://par?v=2&ip=192.168.1.142,10.0.0.7&p=47800&c=ABCDEFGHJKMNPQRS", "texto de la invitación");
+        Si(Invitacion.Texto(new[] { "255.255.255.255", "255.255.255.254", "255.255.255.253", "1.1.1.1" }, 65535, "ABCDEFGHJKMNPQRS").Length <= Qr.MaxBytes, "la invitación más larga cabe");
+        Si(Lanza(() => Qr.Crear(new string('a', Qr.MaxBytes + 1))), "QR muy largo se rechaza");
+        var dibujo = new StringBuilder(); var qr = Qr.Crear(inv);
+        for (int y = 0; y < Qr.Lado; y++) { for (int x = 0; x < Qr.Lado; x++) dibujo.Append(qr[y, x] ? '1' : '0'); dibujo.Append('\n'); }
+        string ejemplo = Environment.GetEnvironmentVariable("MAGO_QR") ?? "qr-ejemplo.txt";
+        if (Environment.GetEnvironmentVariable("MAGO_QR_CREAR") != null) File.WriteAllText(ejemplo, dibujo.ToString());
+        Si(File.Exists(ejemplo) && File.ReadAllText(ejemplo).Replace("\r", "") == dibujo.ToString(), "QR igual al ejemplo (correr desde windows/tests)");
 
         // Código para emparejar
         Si(Codigo.Normalizar("abcd-efgh oil 0123") == "ABCDEFGH011" + "0123", "código normalizado (O→0, I/L→1)");
@@ -127,6 +153,13 @@ static class Pruebas
         r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", llave, c => { c.EnviarEnClaro("{\"t\":\"texto\",\"s\":\"intruso\"}"); });
         Thread.Sleep(100);
         lock (escrito) Si(escrito.Count == 2, "mensaje sin cifrar no se escribe");
+        // Botón del mouse presionado: al irse el celular, el PC lo suelta
+        r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", llave, c => { c.Enviar("{\"t\":\"boton\",\"b\":\"izq\",\"a\":\"bajar\"}"); c.Enviar("{\"t\":\"ping\"}"); });
+        Thread.Sleep(200);
+        lock (escrito)
+        {
+            Si(escrito.Count == 4 && escrito[2] == "Boton(Izquierdo,Bajar)" && escrito[3] == "Boton(Izquierdo,Subir)", "botón se suelta al desconectar");
+        }
         // Llave mala
         r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", new string('0', 64), null);
         Si(r.Rechazo == "llave-invalida", "llave mala rechazada");
@@ -137,6 +170,9 @@ static class Pruebas
         cfg.Pausado = true;
         r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", llave, c => { c.Enviar("{\"t\":\"texto\",\"s\":\"x\"}"); });
         Si(r.Respuestas.Count > 0 && r.Respuestas[0] == "error", "pausa avisa");
+        r = CelularPrueba.Conectar(puerto, "auth", "telefono-1234", llave, c => { c.Enviar("{\"t\":\"mover\",\"x\":5,\"y\":5}"); c.Enviar("{\"t\":\"ping\"}"); });
+        Si(r.Respuestas.Count > 0 && r.Respuestas[0].StartsWith("pong"), "pausa: mover no avisa");
+        lock (escrito) Si(escrito.Count == 4, "pausa: mover no mueve");
         cfg.Pausado = false;
         // El código vence a los 2 minutos
         srv.AbrirEmparejar();

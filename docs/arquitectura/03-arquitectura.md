@@ -25,7 +25,7 @@ flowchart LR
 flowchart TB
     subgraph CEL["Celular Android"]
         BUR["MagoService<br/>burbuja flotante (servicio en primer plano)"]
-        TEC["TecladoActivity<br/>campo de texto + atajos"]
+        TEC["TecladoActivity<br/>teclado + mouse + atajos"]
         ENL["Enlace (hilo único)<br/>conexión, reintentos, ping"]
         ALM[("Almacen<br/>preferencias + llave cifrada<br/>con Android Keystore")]
     end
@@ -33,7 +33,7 @@ flowchart TB
         APP["App.cs<br/>ventana: emparejar, celulares, pausa"]
         SRV["Servidor.cs<br/>TCP 47800 · UDP 47801"]
         TRA["Traductor (Protocolo.cs)<br/>mensaje → acciones"]
-        TCL["Teclado.cs<br/>SendInput (Unicode)"]
+        TCL["Teclado.cs<br/>SendInput (teclado y mouse)"]
         CFG[("config.json en %APPDATA%\\ElMago<br/>celulares, llaves con DPAPI")]
     end
     TEC --> ENL
@@ -71,7 +71,9 @@ sequenceDiagram
     end
 ```
 
-- **Mensajes dentro del canal:** `texto` (hasta 8000 caracteres), `tecla` (lista cerrada, hasta 200 repeticiones), `combo` (ctrl/alt/shift/win + tecla), `edicion` (← izq, ⌫ borrar, texto, → izq), `ping`/`pong`, `adios`.
+- **Mensajes dentro del canal:** `texto` (hasta 8000 caracteres), `tecla` (lista cerrada, hasta 200 repeticiones), `combo` (ctrl/alt/shift/win + tecla), `mover` (x, y: hasta 2000 píxeles), `boton` (izq/der/medio + clic/bajar/subir), `rueda` (hasta 10 pasos), `edicion` (← izq, ⌫ borrar, texto, → izq), `ping`/`pong`, `adios`.
+- **Botón presionado:** si el celular se desconecta o el PC se pausa con un botón del mouse abajo, el PC lo suelta.
+- **QR:** `elmago://par?v=2&ip=IP[,IP…]&p=puerto&c=código` (hasta 3 IP). El celular prueba cada IP y empareja con el mismo mensaje `par`.
 - **Canal:** cifrar y luego firmar; la firma se revisa antes de descifrar; el número `q` sube de uno en uno por dirección (un mensaje repetido, cambiado, reflejado o de otra conexión corta la sesión). Las llaves de sesión cambian en cada conexión.
 - **En vivo:** el celular compara el texto antes y después (`Protocolo.cambios`) y manda solo la diferencia.
 - **Límites del PC:** 16 conexiones en total y 3 por equipo; como mucho 6 sin autenticar (al llegar otra se cierra la más vieja); **5 s en total** para autenticarse y 2 KB por línea antes de hacerlo (96 KB después); 45 s sin mensajes cierra; 5 códigos fallidos desde un equipo lo bloquean 60 s (solo a ese equipo).

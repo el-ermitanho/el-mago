@@ -24,6 +24,7 @@ import com.davidsant7e.mago.R
 import com.davidsant7e.mago.red.Almacen
 import com.davidsant7e.mago.red.Enlace
 import com.davidsant7e.mago.red.Estado
+import com.davidsant7e.mago.ui.EnApp
 import com.davidsant7e.mago.ui.MainActivity
 import com.davidsant7e.mago.ui.TecladoActivity
 import com.davidsant7e.mago.ui.Vistas
@@ -31,6 +32,7 @@ import kotlin.math.abs
 
 /**
  * Mantiene la conexión con el PC y la burbuja flotante encima de las otras apps.
+ * La burbuja sale cuando hay conexión con el PC y no se está en la app.
  * Tocar la burbuja abre el teclado; arrastrarla la mueve (se pega al borde).
  */
 class MagoService : Service() {
@@ -38,7 +40,7 @@ class MagoService : Service() {
     private var burbuja: TextView? = null
     private var wm: WindowManager? = null
     private lateinit var almacen: Almacen
-    private val oyente: (Estado) -> Unit = { e -> pintar(e); notificar(e) }
+    private val oyente: (Estado) -> Unit = { e -> actualizarBurbuja(); notificar(e) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -52,20 +54,21 @@ class MagoService : Service() {
         else startForeground(NOTI, n)
         Enlace.usar(this, "burbuja")
         Enlace.oir(oyente)
+        EnApp.alCambiar = { actualizarBurbuja() }
         corriendo = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACCION_DETENER -> { almacen.burbuja = false; stopSelf(); return START_NOT_STICKY }
-            ACCION_OCULTAR -> quitarBurbuja()
-            else -> if (almacen.burbuja) mostrarBurbuja()
+            else -> actualizarBurbuja()
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
         corriendo = false
+        EnApp.alCambiar = null
         Enlace.dejarDeOir(oyente)
         Enlace.soltar("burbuja")
         quitarBurbuja()
@@ -73,6 +76,11 @@ class MagoService : Service() {
     }
 
     // ---------- Burbuja ----------
+
+    private fun actualizarBurbuja() {
+        val e = Enlace.estado
+        if (almacen.burbuja && e is Estado.Conectado && !EnApp.visible) { mostrarBurbuja(); pintar(e) } else quitarBurbuja()
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun mostrarBurbuja() {
@@ -120,7 +128,6 @@ class MagoService : Service() {
             }
         }
         runCatching { wm?.addView(v, lp); burbuja = v }
-        pintar(Enlace.estado)
     }
 
     private fun quitarBurbuja() {
@@ -130,11 +137,7 @@ class MagoService : Service() {
 
     private fun pintar(e: Estado) {
         val v = burbuja ?: return
-        val anillo = when {
-            e.listo -> Vistas.VERDE
-            e is Estado.Conectando || e is Estado.Apagado -> Vistas.GRIS
-            else -> Vistas.DURAZNO
-        }
+        val anillo = if (e.listo) Vistas.VERDE else Vistas.DURAZNO // durazno: en pausa desde el PC
         v.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Vistas.NOCHE)
@@ -187,7 +190,6 @@ class MagoService : Service() {
         private const val CANAL = "mago"
         private const val NOTI = 7
         const val ACCION_DETENER = "com.davidsant7e.mago.DETENER"
-        const val ACCION_OCULTAR = "com.davidsant7e.mago.OCULTAR"
         @Volatile var corriendo = false
             private set
 

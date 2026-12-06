@@ -12,8 +12,8 @@ android {
         applicationId = "com.davidsant7e.mago"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -34,7 +34,8 @@ kotlin {
     }
 }
 
-// Sin librerías: solo Android y Kotlin (red con sockets, JSON con org.json).
+// Solo Android y Kotlin (red con sockets, JSON con org.json), más ZXing para leer el QR.
 dependencies {
+    implementation(libs.zxing.core)
     testImplementation(libs.junit)
 }

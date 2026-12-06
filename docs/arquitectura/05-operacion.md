@@ -13,7 +13,7 @@
 ### El celular no encuentra el PC
 1. Mismo Wi-Fi en los dos; no la red de invitados.
 2. En el PC el Wi-Fi debe estar como red **privada** (vuelve a correr `Instalar.bat` si hace falta).
-3. Usa **Escribir IP** con la IP que muestra la ventana del PC.
+3. Usa **Leer QR del PC**, o **Escribir IP** con la IP que muestra la ventana del PC.
 
 ### «Ya no está emparejado» o «llave inválida»
 El PC lo olvidó, se reinstaló o se actualizó al protocolo 2: en el PC pulsa **Emparejar celular** y escribe el código en el celular.

@@ -6,9 +6,10 @@ Escribir en el PC con el teclado del celular (incluido el dictado por voz): una 
 ## Alcance
 | Dentro | Fuera |
 |---|---|
-| Texto, teclas especiales y combinaciones (Ctrl, Alt, Shift, Win) | Mouse, pantalla remota o archivos |
+| Texto, teclas especiales y combinaciones (Ctrl, Alt, Shift, Win) | Pantalla remota o archivos |
+| Mouse: mover, clics, arrastrar y rueda | — |
 | Escritura «en vivo» que sigue al autocorrector | Escribir en ventanas de administrador o en la pantalla de bloqueo (Windows no lo deja) |
-| Emparejar con un código de un uso; varios celulares por PC | Uso por internet o fuera de la red de la casa |
+| Emparejar con un QR o un código de un uso; varios celulares por PC | Uso por internet o fuera de la red de la casa |
 | Buscar el PC en la red; IP a mano si el router lo impide | Redes de invitados con equipos aislados |
 
 ## Interesados
@@ -28,5 +29,5 @@ Escribir en el PC con el teclado del celular (incluido el dictado por voz): una 
 
 ## Restricciones
 - Windows 10/11 con .NET Framework 4 (C# 5, sin librerías externas).
-- Android 8+ (minSdk 26), sin librerías externas.
+- Android 8+ (minSdk 26), sin librerías externas salvo ZXing para leer el QR ([ADR 0006](adr/0006-qr-para-emparejar.md)).
 - Misma red Wi-Fi; el firewall solo abre los puertos en redes **privadas**.

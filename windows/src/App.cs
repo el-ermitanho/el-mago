@@ -22,6 +22,10 @@ namespace ElMago
         readonly NotifyIcon bandeja = new NotifyIcon();
         readonly Label lblEstado = new Label(), lblCodigo = new Label(), lblQueda = new Label(), lblRed = new Label();
         Button btnEmparejar;
+        const int AnchoNormal = 440, AnchoQr = 750, AltoVentana = 640;
+        readonly PictureBox picQr = new PictureBox();
+        readonly Label lblQr = new Label();
+        string textoQr;
         readonly ListBox lstDisp = new ListBox();
         readonly TextBox txtLog = new TextBox();
         readonly CheckBox chkPausa = new CheckBox();
@@ -36,7 +40,7 @@ namespace ElMago
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(440, 640);
+            ClientSize = new Size(AnchoNormal, AltoVentana);
             BackColor = Noche;
             ForeColor = Color.White;
             Font = new Font("Segoe UI", 10f);
@@ -52,7 +56,7 @@ namespace ElMago
             Agregar(Etiqueta("EMPAREJAR UN CELULAR", 8.5f, Durazno, true), 20, ref y, 20);
             lblCodigo.Font = new Font("Consolas", 17f, FontStyle.Bold); lblCodigo.ForeColor = Durazno; lblCodigo.AutoSize = false;
             Agregar(lblCodigo, 20, ref y, 36);
-            btnEmparejar = Boton("Emparejar celular", true);
+            btnEmparejar = Boton("Emparejar celular (QR)", true);
             btnEmparejar.SetBounds(20, y, 190, 34);
             btnEmparejar.Click += (o, e) => { if (srv.CodigoVigente() == null) srv.AbrirEmparejar(); else srv.CerrarEmparejar(); };
             Controls.Add(btnEmparejar);
@@ -87,11 +91,18 @@ namespace ElMago
             txtLog.Font = new Font("Consolas", 8.5f);
             txtLog.SetBounds(20, y, 400, ClientSize.Height - y - 16); Controls.Add(txtLog);
 
+            // QR: a la derecha, solo mientras se empareja (la ventana se ensancha)
+            picQr.SetBounds(AnchoNormal + 15, 60, 270, 270); picQr.BackColor = Color.White;
+            lblQr.SetBounds(AnchoNormal + 15, 340, 270, 80); lblQr.ForeColor = Crema;
+            lblQr.Text = "En el celular abre El Mago, pulsa «Leer QR» y apunta aquí. No hay que escribir nada.";
+            Controls.Add(picQr); Controls.Add(lblQr);
+
             // Ícono junto al reloj
             bandeja.Icon = icono;
             bandeja.Text = "El Mago";
             var menu = new ContextMenuStrip();
             menu.Items.Add("Abrir", null, (o, e) => Mostrar());
+            menu.Items.Add("Emparejar celular (QR)", null, (o, e) => { Mostrar(); if (srv.CodigoVigente() == null) srv.AbrirEmparejar(); });
             menuPausa.Click += (o, e) => CambiarPausa(!cfg.Pausado);
             menu.Items.Add(menuPausa);
             menu.Items.Add(new ToolStripSeparator());
@@ -164,6 +175,52 @@ namespace ElMago
             catch { return new string[0]; }
         }
 
+        /// <summary>IPs para el QR: las de redes con puerta de enlace (no las virtuales), el Wi-Fi primero.</summary>
+        static string[] IpsParaQr()
+        {
+            try
+            {
+                var redes = NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                    .OrderBy(n => n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? 0 : 1)
+                    .Select(n => n.GetIPProperties()).ToList();
+                var conSalida = redes.Where(p => p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && g.Address.ToString() != "0.0.0.0")).ToList();
+                return (conSalida.Count > 0 ? conSalida : redes)
+                    .SelectMany(p => p.UnicastAddresses)
+                    .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254"))
+                    .Select(a => a.Address.ToString()).Distinct().Take(Invitacion.MaxIps).ToArray();
+            }
+            catch { return new string[0]; }
+        }
+
+        /// <summary>Muestra el QR con ese texto, o lo esconde si es null.</summary>
+        void MostrarQr(string texto)
+        {
+            if (texto == textoQr) return;
+            textoQr = texto;
+            var viejo = picQr.Image;
+            picQr.Image = texto == null ? null : DibujarQr(Qr.Crear(texto));
+            if (viejo != null) viejo.Dispose();
+            ClientSize = new Size(texto == null ? AnchoNormal : AnchoQr, AltoVentana);
+            var pantalla = Screen.FromControl(this).WorkingArea;
+            if (texto != null && Right > pantalla.Right) Left = Math.Max(pantalla.Left, pantalla.Right - Width);
+        }
+
+        static Bitmap DibujarQr(bool[,] q)
+        {
+            const int cuadro = 6, borde = 4;
+            int lado = (Qr.Lado + 2 * borde) * cuadro;
+            var bmp = new Bitmap(lado, lado);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.White);
+                for (int y = 0; y < Qr.Lado; y++)
+                    for (int x = 0; x < Qr.Lado; x++)
+                        if (q[y, x]) g.FillRectangle(Brushes.Black, (x + borde) * cuadro, (y + borde) * cuadro, cuadro, cuadro);
+            }
+            return bmp;
+        }
+
         /// <summary>Código para emparejar: visible solo mientras está abierto (2 minutos, un solo uso).</summary>
         void RefrescarCodigo()
         {
@@ -171,14 +228,17 @@ namespace ElMago
             if (c == null)
             {
                 lblCodigo.Text = "—";
-                lblQueda.Text = "Pulsa el botón y escribe el código en el celular.";
-                btnEmparejar.Text = "Emparejar celular";
+                lblQueda.Text = "Pulsa el botón y lee el QR con el celular.";
+                btnEmparejar.Text = "Emparejar celular (QR)";
+                MostrarQr(null);
                 return;
             }
             lblCodigo.Text = Codigo.Mostrar(c);
             var t = srv.TiempoParaEmparejar();
             lblQueda.Text = "Cierra en " + (int)t.TotalMinutes + ":" + t.Seconds.ToString("00") + ". Sirve una sola vez.";
             btnEmparejar.Text = "Cancelar";
+            var ips = IpsParaQr();
+            MostrarQr(ips.Length == 0 ? null : Invitacion.Texto(ips, Protocolo.PuertoTcp, c));
         }
 
         void Refrescar()

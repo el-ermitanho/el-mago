@@ -24,6 +24,7 @@ import com.davidsant7e.mago.red.Almacen
 import com.davidsant7e.mago.red.Codigo
 import com.davidsant7e.mago.red.Enlace
 import com.davidsant7e.mago.red.Estado
+import com.davidsant7e.mago.red.Invitacion
 import com.davidsant7e.mago.red.Pc
 import com.davidsant7e.mago.red.Protocolo
 import com.davidsant7e.mago.red.Red
@@ -70,8 +71,9 @@ class MainActivity : Activity() {
         col.addView(Vistas.etiqueta(c, "Tu PC"))
         lblPc = Vistas.texto(c, "", 15f)
         col.addView(Vistas.margen(lblPc, c, arriba = 6, abajo = 8))
+        col.addView(Vistas.margen(Vistas.boton(c, "Leer QR del PC", true) { leerQr() }, c, abajo = 8))
         val fpc = Vistas.fila(c)
-        fpc.addView(Vistas.boton(c, "Buscar PC", true) { buscar() })
+        fpc.addView(Vistas.boton(c, "Buscar PC", false) { buscar() })
         fpc.addView(Vistas.margen(Vistas.boton(c, "Escribir IP", false) { pedirIp() }, c, izq = 8).also { (it.layoutParams as LinearLayout.LayoutParams).width = ViewGroup.LayoutParams.WRAP_CONTENT })
         fpc.addView(Vistas.margen(Vistas.boton(c, "Olvidar", false) { olvidar() }, c, izq = 8).also { (it.layoutParams as LinearLayout.LayoutParams).width = ViewGroup.LayoutParams.WRAP_CONTENT })
         (fpc.getChildAt(0).layoutParams as? LinearLayout.LayoutParams)?.width = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -80,7 +82,7 @@ class MainActivity : Activity() {
         // Burbuja
         col.addView(Vistas.etiqueta(c, "Burbuja flotante"))
         swBurbuja = Switch(c).apply {
-            text = "Mostrar ⌨ encima de las otras apps"
+            text = "Mostrar ⌨ en las otras apps cuando hay conexión"
             setTextColor(Vistas.BLANCO)
             textSize = 15f
             setOnCheckedChangeListener { _, v -> cambiarBurbuja(v) }
@@ -91,7 +93,7 @@ class MainActivity : Activity() {
         }
         col.addView(Vistas.margen(lblPermiso, c, abajo = 22))
 
-        col.addView(Vistas.boton(c, "Abrir teclado", true) {
+        col.addView(Vistas.boton(c, "Abrir teclado y mouse", true) {
             startActivity(Intent(c, TecladoActivity::class.java))
         })
 
@@ -102,6 +104,16 @@ class MainActivity : Activity() {
             13f, Vistas.GRIS), c, arriba = 24))
 
         return ScrollView(c).apply { setBackgroundColor(Vistas.NOCHE); addView(col) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        EnApp.entra()
+    }
+
+    override fun onStop() {
+        EnApp.sale()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -119,14 +131,14 @@ class MainActivity : Activity() {
 
     private fun refrescar() {
         val pc = almacen.pc
-        lblPc.text = if (pc == null) "Ninguno todavía: pulsa «Buscar PC» con El Mago abierto en el PC."
+        lblPc.text = if (pc == null) "Ninguno todavía: en el PC pulsa «Emparejar celular (QR)» y aquí «Leer QR del PC»."
             else "${pc.nombre} · ${pc.ip}" + (if (almacen.llave == null) "\nFalta emparejar con el código del PC" else "")
         val wifi = Red.wifi(this)
         val ip = wifi?.let { Red.miIp(this, it)?.first?.hostAddress }
         lblWifi.text = if (wifi == null) "Este celular no está en un Wi-Fi." else "Wi-Fi conectado" + (ip?.let { " · este celular: $it" } ?: "")
         val permiso = Settings.canDrawOverlays(this)
         swBurbuja.setOnCheckedChangeListener(null)
-        swBurbuja.isChecked = almacen.burbuja && permiso && MagoService.corriendo
+        swBurbuja.isChecked = almacen.burbuja && permiso
         swBurbuja.setOnCheckedChangeListener { _, v -> cambiarBurbuja(v) }
         lblPermiso.text = if (permiso) "" else "Toca aquí para permitir «Mostrar sobre otras apps»"
         lblPermiso.visibility = if (permiso) View.GONE else View.VISIBLE
@@ -149,7 +161,7 @@ class MainActivity : Activity() {
 
     private fun cambiarBurbuja(activar: Boolean) {
         if (activar) {
-            if (!Settings.canDrawOverlays(this)) { pedirPermisoBurbuja(); swBurbuja.isChecked = false; return }
+            if (!Settings.canDrawOverlays(this)) { swBurbuja.isChecked = false; almacen.burbuja = true; pedirPermisoBurbuja(); return }
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
             }
@@ -161,12 +173,34 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun ofrecerBurbuja() {
+        AlertDialog.Builder(this)
+            .setTitle("Burbuja del teclado")
+            .setMessage("Para que salga el ⌨ encima de las otras apps mientras estés conectado al PC, Android pide el permiso «Mostrar sobre otras apps».")
+            .setPositiveButton("Permitir") { _, _ -> pedirPermisoBurbuja() }
+            .setNegativeButton("Ahora no", null)
+            .show()
+    }
+
     private fun pedirPermisoBurbuja() {
         Toast.makeText(this, "Busca «El Mago» y activa «Permitir mostrar sobre otras apps»", Toast.LENGTH_LONG).show()
         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
     }
 
     // ---------- Emparejar ----------
+
+    private fun leerQr() {
+        @Suppress("DEPRECATION") // sin AndroidX no hay otra forma de recibir el resultado
+        startActivityForResult(Intent(this, QrActivity::class.java), PEDIDO_QR)
+    }
+
+    @Deprecated("Sin AndroidX no hay otra forma de recibir el resultado")
+    override fun onActivityResult(pedido: Int, resultado: Int, datos: Intent?) {
+        if (pedido != PEDIDO_QR || resultado != RESULT_OK) return
+        val inv = datos?.getStringExtra(QrActivity.TEXTO)?.let { Invitacion.leer(it) } ?: return
+        aviso("Emparejando…")
+        emparejar(inv.ips.map { Pc("PC", it, inv.puerto, "") }, inv.codigo)
+    }
 
     private fun buscar() {
         if (Red.wifi(this) == null) { aviso("Primero conecta el celular al Wi-Fi de la casa."); return }
@@ -216,24 +250,31 @@ class MainActivity : Activity() {
             .setTitle("Emparejar con ${pc.nombre}")
             .setMessage("En el PC pulsa «Emparejar celular» y escribe aquí el código que aparece (16 letras y números; sirve una vez y dura 2 minutos).")
             .setView(contenedor(campo))
-            .setPositiveButton("Emparejar") { _, _ -> emparejar(pc, campo.text.toString()) }
+            .setPositiveButton("Emparejar") { _, _ -> emparejar(listOf(pc), campo.text.toString()) }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
-    private fun emparejar(pc: Pc, codigo: String) {
+    /** Prueba cada dirección de [pcs] (el QR trae todas las del PC) hasta que una empareje. */
+    private fun emparejar(pcs: List<Pc>, codigo: String) {
         if (!Codigo.valido(codigo)) { aviso("El código tiene 16 letras y números, como ABCD-EFGH-JKMN-PQRS."); return }
         val red = Red.wifi(this) ?: run { aviso("Sin Wi-Fi."); return }
         Thread {
-            val r = runCatching { Red.emparejar(red, pc, almacen, codigo) }
+            var r = runCatching { Red.emparejar(red, pcs[0], almacen, codigo) }
+            for (pc in pcs.drop(1)) {
+                if (r.isSuccess) break
+                val otro = runCatching { Red.emparejar(red, pc, almacen, codigo) }
+                // Si ninguna sirve, se muestra lo que dijo un PC antes que un «no responde».
+                if (otro.isSuccess || r.exceptionOrNull() !is Red.Rechazo) r = otro
+            }
             runOnUiThread {
                 r.onSuccess { (p, llave) ->
                     almacen.pc = p
                     almacen.llave = llave
                     aviso("Listo: emparejado con ${p.nombre}")
                     Enlace.despertar()
-                    if (Settings.canDrawOverlays(this) && almacen.burbuja) MagoService.iniciar(this)
-                    refrescar()
+                    refrescar() // también arranca la burbuja si ya tiene permiso
+                    if (almacen.burbuja && !Settings.canDrawOverlays(this) && !isFinishing) ofrecerBurbuja()
                 }.onFailure { e ->
                     aviso(when (e) {
                         is Red.Rechazo -> e.mensaje
@@ -265,4 +306,6 @@ class MainActivity : Activity() {
     }
 
     private fun aviso(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
+
+    private companion object { const val PEDIDO_QR = 2 }
 }

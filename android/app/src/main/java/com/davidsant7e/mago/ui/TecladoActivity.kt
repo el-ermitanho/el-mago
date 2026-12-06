@@ -10,6 +10,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -23,6 +24,8 @@ import com.davidsant7e.mago.red.Protocolo
 import com.davidsant7e.mago.ui.Vistas.dp
 
 /**
+ * Teclado, mouse y atajos para el PC: una ventanita abajo con tres pestañas.
+ *
  * El teclado: una ventanita abajo con un campo de texto. Lo que escribes (con tu teclado de siempre,
  * dictado por voz incluido) aparece en la ventana activa del PC.
  *
@@ -36,6 +39,8 @@ class TecladoActivity : Activity() {
     private lateinit var lblEstado: TextView
     private lateinit var punto: View
     private lateinit var btnEnviar: TextView
+    private val pestanas = LinkedHashMap<String, TextView>()
+    private val paneles = LinkedHashMap<String, View>()
 
     /** Lo que el PC ya tiene escrito de este campo. */
     private var base = ""
@@ -49,8 +54,8 @@ class TecladoActivity : Activity() {
         almacen = Almacen(this)
         window.setGravity(Gravity.BOTTOM)
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         setContentView(construir())
+        elegir(almacen.panel)
     }
 
     private fun construir(): View {
@@ -73,6 +78,43 @@ class TecladoActivity : Activity() {
         }
         cab.addView(punto); cab.addView(lblEstado); cab.addView(cerrar)
         raiz.addView(cab)
+
+        // Pestañas
+        val fp = Vistas.fila(c)
+        listOf("teclado" to "⌨ Teclado", "mouse" to "🖱 Mouse", "atajos" to "⚡ Atajos").forEach { (id, etq) ->
+            val b = Vistas.tecla(c, etq) { elegir(id) }
+            pestanas[id] = b
+            fp.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(c, 4) })
+        }
+        raiz.addView(Vistas.margen(fp, c, arriba = 8))
+        paneles["teclado"] = panelTeclado()
+        // Los clics cambian el lugar del cursor del PC (como las teclas especiales); mover el puntero, no.
+        paneles["mouse"] = PanelMouse(c, { Enlace.enviar(it) }, { mandar(it) })
+        paneles["atajos"] = PanelAtajos(c, almacen) { mandar(it) }
+        paneles.values.forEach { raiz.addView(Vistas.margen(it, c, arriba = 10)) }
+        return raiz
+    }
+
+    /** Muestra un panel; el teclado del celular solo sale en «Teclado». */
+    private fun elegir(id: String) {
+        val cual = if (id in paneles) id else "teclado"
+        almacen.panel = cual
+        paneles.forEach { (k, v) -> v.visibility = if (k == cual) View.VISIBLE else View.GONE }
+        pestanas.forEach { (k, b) ->
+            b.background = Vistas.fondo(this, if (k == cual) Vistas.DURAZNO else Vistas.NOCHE_CLARA, 10)
+            b.setTextColor(if (k == cual) Vistas.NOCHE else Vistas.CREMA)
+        }
+        val conTeclado = cual == "teclado"
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+            (if (conTeclado) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN))
+        val imm = getSystemService(InputMethodManager::class.java)
+        if (conTeclado) { campo.requestFocus(); campo.post { imm.showSoftInput(campo, 0) } }
+        else imm.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+    }
+
+    private fun panelTeclado(): View {
+        val c = this
+        val raiz = Vistas.columna(c)
 
         // Campo
         campo = EditText(c).apply {
@@ -97,7 +139,7 @@ class TecladoActivity : Activity() {
                 } else false
             }
         }
-        raiz.addView(Vistas.margen(campo, c, arriba = 10))
+        raiz.addView(campo)
 
         // Fila de teclas especiales
         val teclas = Vistas.fila(c)
@@ -194,13 +236,23 @@ class TecladoActivity : Activity() {
         if (e.listo && almacen.enVivo) sincronizar() // lo escrito sin conexión se manda ahora
     }
 
+    override fun onStart() {
+        super.onStart()
+        EnApp.entra()
+    }
+
+    override fun onStop() {
+        EnApp.sale()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         Enlace.rapido = true
         Enlace.usar(this, "teclado")
         Enlace.oir(oyente)
         Enlace.oirAvisos(aviso)
-        campo.requestFocus()
+        if (almacen.panel == "teclado") campo.requestFocus()
     }
 
     override fun onPause() {

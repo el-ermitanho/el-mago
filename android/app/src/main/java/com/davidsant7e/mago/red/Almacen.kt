@@ -64,6 +64,16 @@ class Almacen(context: Context) {
         get() = p.getBoolean("en_vivo", true)
         set(v) = p.edit().putBoolean("en_vivo", v).apply()
 
+    /** Qué panel del teclado se usó por última vez. */
+    var panel: String
+        get() = p.getString("panel", null) ?: "teclado"
+        set(v) = p.edit().putString("panel", v).apply()
+
+    /** Atajos guardados ("ctrl+d"), en orden. */
+    var atajos: List<String>
+        get() = p.getString("atajos", null)?.split(",")?.filter { Atajo.valido(it) } ?: Atajo.INICIALES
+        set(v) = p.edit().putString("atajos", v.joinToString(",")).apply()
+
     var burbujaX: Int
         get() = p.getInt("bx", -1)
         set(v) = p.edit().putInt("bx", v).apply()

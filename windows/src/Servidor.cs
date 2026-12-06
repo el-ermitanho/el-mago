@@ -213,6 +213,7 @@ namespace ElMago
         {
             string quien = null;
             bool autenticado = false;
+            var apretados = new HashSet<BotonMouse>(); // botones del mouse que este celular tiene presionados
             // Plazo total para autenticarse: pasado ese tiempo se cierra, aunque siga llegando un byte cada tanto.
             var plazo = new Timer(_ => { if (!autenticado) try { c.Close(); } catch { } }, null, (int)PlazoAutenticar.TotalMilliseconds, Timeout.Infinite);
             try
@@ -311,6 +312,7 @@ namespace ElMago
                     if (cfg.Buscar(id) == null) { Rechazar(enviar, "no-emparejado"); break; } // lo olvidaron desde el PC
                     if (t == "ping")
                     {
+                        if (cfg.Pausado) Soltar(apretados);
                         var p = Protocolo.Msg("pong");
                         p["ventana"] = Ventana();
                         p["pausado"] = cfg.Pausado;
@@ -321,9 +323,11 @@ namespace ElMago
                     try { acciones = Traductor.Acciones(m); }
                     catch (ArgumentException e) { Error(enviar, e.Message); continue; }
                     if (acciones == null) continue; // tipo desconocido: se ignora (versiones futuras)
-                    if (cfg.Pausado) { Error(enviar, "El Mago está en pausa en el PC."); continue; }
-                    try { lock (teclado) foreach (var a in acciones) Escribir(a); }
-                    catch (Exception e) { Error(enviar, e.Message); }
+                    // Mover y la rueda llegan decenas de veces por segundo: sus fallas no se avisan una por una.
+                    bool callado = t == "mover" || t == "rueda";
+                    if (cfg.Pausado) { Soltar(apretados); if (!callado) Error(enviar, "El Mago está en pausa en el PC."); continue; }
+                    try { lock (teclado) foreach (var a in acciones) { Escribir(a); Anotar(apretados, a); } }
+                    catch (Exception e) { if (!callado) Error(enviar, e.Message); }
                 }
             }
             catch (IOException) { }
@@ -332,6 +336,7 @@ namespace ElMago
             finally
             {
                 plazo.Dispose();
+                Soltar(apretados);
                 try { c.Close(); } catch { }
                 lock (clientes)
                 {
@@ -347,6 +352,20 @@ namespace ElMago
                     Log("Desconectado: " + quien + ".");
                 }
             }
+        }
+
+        static void Anotar(HashSet<BotonMouse> apretados, Accion a)
+        {
+            if (a.Clase != Accion.Tipo.Boton) return;
+            if (a.Gesto == GestoBoton.Bajar) apretados.Add(a.Boton); else apretados.Remove(a.Boton);
+        }
+
+        /// <summary>Si el celular se va (o se pausa) con un botón del mouse presionado, se suelta: el PC no queda arrastrando.</summary>
+        void Soltar(HashSet<BotonMouse> apretados)
+        {
+            foreach (var b in apretados)
+                try { lock (teclado) Escribir(new Accion { Clase = Accion.Tipo.Boton, Boton = b, Gesto = GestoBoton.Subir }); } catch { }
+            apretados.Clear();
         }
 
         static void Rechazar(Action<Dictionary<string, object>> enviar, string motivo)

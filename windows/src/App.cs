@@ -7,16 +7,13 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
 using System.Windows.Forms;
+using Arcanos.UI;
+using Microsoft.Win32;
 
 namespace ElMago
 {
     public class Ventana : Form
     {
-        static readonly Color Noche = Color.FromArgb(0x1f, 0x2a, 0x5c);
-        static readonly Color NocheClara = Color.FromArgb(0x2b, 0x38, 0x73);
-        static readonly Color Durazno = Color.FromArgb(0xf4, 0xa5, 0x82);
-        static readonly Color Crema = Color.FromArgb(0xfb, 0xe9, 0xdf);
-
         readonly Config cfg;
         readonly Servidor srv;
         readonly NotifyIcon bandeja = new NotifyIcon();
@@ -41,41 +38,41 @@ namespace ElMago
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(AnchoNormal, AltoVentana);
-            BackColor = Noche;
-            ForeColor = Color.White;
-            Font = new Font("Segoe UI", 10f);
+            BackColor = Paleta.Fondo;
+            ForeColor = Paleta.Tinta;
+            Font = Paleta.Fuente(ArcanosTipos.Cuerpo);
 
             int y = 16;
-            Agregar(Etiqueta("I · EL MAGO", 18f, Durazno, true), 20, ref y, 34);
-            Agregar(Etiqueta("Escribe en este PC desde tu celular, por el Wi-Fi de la casa.", 9.5f, Crema, false), 20, ref y, 30);
+            Agregar(Etiqueta("I · El Mago", ArcanosTipos.CartaNombre, Paleta.AcentoTexto), 20, ref y, 38);
+            Agregar(Etiqueta("Escribe en este PC desde tu celular, por el Wi-Fi de la casa.", ArcanosTipos.Secundario, Paleta.TintaTenue), 20, ref y, 30);
 
-            Agregar(Etiqueta("ESTE PC", 8.5f, Durazno, true), 20, ref y, 20);
-            lblRed.ForeColor = Color.White; lblRed.Font = new Font("Segoe UI", 10f); lblRed.AutoSize = false;
+            Agregar(Etiqueta("Este PC", ArcanosTipos.TituloSeccion, Paleta.Tinta), 20, ref y, 26);
+            lblRed.ForeColor = Paleta.Tinta; lblRed.Font = Paleta.Fuente(ArcanosTipos.Secundario); lblRed.AutoSize = false;
             Agregar(lblRed, 20, ref y, 62);
 
-            Agregar(Etiqueta("EMPAREJAR UN CELULAR", 8.5f, Durazno, true), 20, ref y, 20);
-            lblCodigo.Font = new Font("Consolas", 17f, FontStyle.Bold); lblCodigo.ForeColor = Durazno; lblCodigo.AutoSize = false;
+            Agregar(Etiqueta("Emparejar un celular", ArcanosTipos.TituloSeccion, Paleta.Tinta), 20, ref y, 26);
+            lblCodigo.Font = Paleta.Fuente(ArcanosTipos.Codigo, ArcanosTipos.TituloPantalla); lblCodigo.ForeColor = Paleta.AcentoTexto; lblCodigo.AutoSize = false;
             Agregar(lblCodigo, 20, ref y, 36);
             btnEmparejar = Boton("Emparejar celular (QR)", true);
             btnEmparejar.SetBounds(20, y, 190, 34);
             btnEmparejar.Click += (o, e) => { if (srv.CodigoVigente() == null) srv.AbrirEmparejar(); else srv.CerrarEmparejar(); };
             Controls.Add(btnEmparejar);
-            lblQueda.ForeColor = Crema; lblQueda.AutoSize = false; lblQueda.Font = new Font("Segoe UI", 9f);
+            lblQueda.ForeColor = Paleta.TintaTenue; lblQueda.AutoSize = false; lblQueda.Font = Paleta.Fuente(ArcanosTipos.Secundario);
             lblQueda.SetBounds(220, y, 200, 34); lblQueda.TextAlign = ContentAlignment.MiddleLeft;
             Controls.Add(lblQueda);
             y += 46;
 
-            Agregar(Etiqueta("ESTADO", 8.5f, Durazno, true), 20, ref y, 20);
-            lblEstado.Font = new Font("Segoe UI", 11f, FontStyle.Bold); lblEstado.AutoSize = false;
+            Agregar(Etiqueta("Estado", ArcanosTipos.TituloSeccion, Paleta.Tinta), 20, ref y, 26);
+            lblEstado.Font = Paleta.Fuente(ArcanosTipos.CuerpoFuerte); lblEstado.AutoSize = false;
             Agregar(lblEstado, 20, ref y, 28);
 
             chkPausa.Text = "Pausar: no escribir nada que llegue del celular";
-            chkPausa.ForeColor = Crema; chkPausa.AutoSize = false;
+            chkPausa.ForeColor = Paleta.Tinta; chkPausa.Font = Paleta.Fuente(ArcanosTipos.Secundario); chkPausa.AutoSize = false;
             chkPausa.CheckedChanged += (o, e) => CambiarPausa(chkPausa.Checked);
             Agregar(chkPausa, 20, ref y, 30);
 
-            Agregar(Etiqueta("CELULARES EMPAREJADOS", 8.5f, Durazno, true), 20, ref y, 20);
-            lstDisp.BackColor = NocheClara; lstDisp.ForeColor = Color.White; lstDisp.BorderStyle = BorderStyle.None;
+            Agregar(Etiqueta("Celulares emparejados", ArcanosTipos.TituloSeccion, Paleta.Tinta), 20, ref y, 26);
+            lstDisp.BackColor = Paleta.Superficie; lstDisp.ForeColor = Paleta.Tinta; lstDisp.BorderStyle = BorderStyle.None;
             lstDisp.SetBounds(20, y, 270, 70); Controls.Add(lstDisp);
             btnOlvidar = Boton("Olvidar", false);
             relojOlvidar.Tick += (o, e) => CancelarOlvidar();
@@ -85,15 +82,15 @@ namespace ElMago
             Controls.Add(btnOlvidar);
             y += 80;
 
-            Agregar(Etiqueta("REGISTRO", 8.5f, Durazno, true), 20, ref y, 20);
+            Agregar(Etiqueta("Registro", ArcanosTipos.TituloSeccion, Paleta.Tinta), 20, ref y, 26);
             txtLog.Multiline = true; txtLog.ReadOnly = true; txtLog.ScrollBars = ScrollBars.Vertical;
-            txtLog.BackColor = NocheClara; txtLog.ForeColor = Crema; txtLog.BorderStyle = BorderStyle.None;
-            txtLog.Font = new Font("Consolas", 8.5f);
+            txtLog.BackColor = Paleta.Superficie; txtLog.ForeColor = Paleta.TintaTenue; txtLog.BorderStyle = BorderStyle.None;
+            txtLog.Font = Paleta.Fuente(ArcanosTipos.Codigo, ArcanosTipos.Nota);
             txtLog.SetBounds(20, y, 400, ClientSize.Height - y - 16); Controls.Add(txtLog);
 
             // QR: a la derecha, solo mientras se empareja (la ventana se ensancha)
             picQr.SetBounds(AnchoNormal + 15, 60, 270, 270); picQr.BackColor = Color.White;
-            lblQr.SetBounds(AnchoNormal + 15, 340, 270, 80); lblQr.ForeColor = Crema;
+            lblQr.SetBounds(AnchoNormal + 15, 340, 270, 80); lblQr.ForeColor = Paleta.Tinta;
             lblQr.Text = "En el celular abre El Mago, pulsa «Leer QR» y apunta aquí. No hay que escribir nada.";
             Controls.Add(picQr); Controls.Add(lblQr);
 
@@ -131,15 +128,15 @@ namespace ElMago
             try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch { }
         }
 
-        Label Etiqueta(string t, float tam, Color color, bool negrita)
+        Label Etiqueta(string t, ArcanosEstilo estilo, Color color)
         {
-            return new Label { Text = t, ForeColor = color, AutoSize = false, Font = new Font("Segoe UI", tam, negrita ? FontStyle.Bold : FontStyle.Regular) };
+            return new Label { Text = t, ForeColor = color, AutoSize = false, Font = Paleta.Fuente(estilo) };
         }
 
         Button Boton(string t, bool principal)
         {
-            var b = new Button { Text = t, FlatStyle = FlatStyle.Flat, ForeColor = principal ? Noche : Durazno, BackColor = principal ? Durazno : Noche, Cursor = Cursors.Hand };
-            b.FlatAppearance.BorderColor = Durazno;
+            var b = new Button { Text = t, FlatStyle = FlatStyle.Flat, ForeColor = principal ? Paleta.SobrePrimario : Paleta.AcentoTexto, BackColor = principal ? Paleta.Primario : Paleta.Fondo, Cursor = Cursors.Hand, Font = Paleta.Fuente(ArcanosTipos.Etiqueta) };
+            b.FlatAppearance.BorderColor = principal ? Paleta.Primario : Paleta.BordeControl;
             return b;
         }
 
@@ -248,9 +245,9 @@ namespace ElMago
             RefrescarCodigo();
             string[] con;
             lock (srv.Conectados) con = srv.Conectados.ToArray();
-            if (cfg.Pausado) { lblEstado.Text = "En pausa"; lblEstado.ForeColor = Durazno; }
-            else if (con.Length > 0) { lblEstado.Text = "● Conectado: " + string.Join(", ", con); lblEstado.ForeColor = Color.FromArgb(0x9d, 0xe0, 0xad); }
-            else { lblEstado.Text = "○ Esperando al celular"; lblEstado.ForeColor = Crema; }
+            if (cfg.Pausado) { lblEstado.Text = "En pausa"; lblEstado.ForeColor = Paleta.AcentoTexto; }
+            else if (con.Length > 0) { lblEstado.Text = "● Conectado: " + string.Join(", ", con); lblEstado.ForeColor = Paleta.Exito; }
+            else { lblEstado.Text = "○ Esperando al celular"; lblEstado.ForeColor = Paleta.TintaTenue; }
             chkPausa.Checked = cfg.Pausado;
             menuPausa.Checked = cfg.Pausado;
             bandeja.Text = "El Mago — " + (cfg.Pausado ? "en pausa" : con.Length > 0 ? "conectado" : "esperando");
@@ -300,7 +297,7 @@ namespace ElMago
             {
                 porOlvidar = it.D;
                 btnOlvidar.Text = "¿Seguro?";
-                btnOlvidar.BackColor = Durazno; btnOlvidar.ForeColor = Noche;
+                btnOlvidar.BackColor = Paleta.ContenedorError; btnOlvidar.ForeColor = Paleta.SobreContenedorError; btnOlvidar.FlatAppearance.BorderColor = Paleta.Error;
                 relojOlvidar.Stop(); relojOlvidar.Start();
                 return;
             }
@@ -315,7 +312,7 @@ namespace ElMago
             relojOlvidar.Stop();
             porOlvidar = null;
             btnOlvidar.Text = "Olvidar";
-            btnOlvidar.BackColor = Noche; btnOlvidar.ForeColor = Durazno;
+            btnOlvidar.BackColor = Paleta.Fondo; btnOlvidar.ForeColor = Paleta.AcentoTexto; btnOlvidar.FlatAppearance.BorderColor = Paleta.BordeControl;
         }
 
         void Mostrar()
@@ -374,6 +371,60 @@ namespace ElMago
                 if (oculto) { v.WindowState = FormWindowState.Minimized; v.ShowInTaskbar = false; v.Load += (o, e) => { v.Hide(); v.ShowInTaskbar = true; v.WindowState = FormWindowState.Normal; }; }
                 Application.Run(v);
             }
+        }
+    }
+
+    /// <summary>Colores de Arcanos UI según el tema de Windows (claro u oscuro) y letras con respaldo.</summary>
+    static class Paleta
+    {
+        public static readonly bool Oscuro = WindowsOscuro();
+        public static readonly Color Fondo = Oscuro ? ArcanosColores.Oscuro.Fondo : ArcanosColores.Claro.Fondo;
+        public static readonly Color Superficie = Oscuro ? ArcanosColores.Oscuro.Superficie : ArcanosColores.Claro.Superficie;
+        public static readonly Color SuperficieAlta = Oscuro ? ArcanosColores.Oscuro.SuperficieAlta : ArcanosColores.Claro.SuperficieAlta;
+        public static readonly Color BordeControl = Oscuro ? ArcanosColores.Oscuro.BordeControl : ArcanosColores.Claro.BordeControl;
+        public static readonly Color Tinta = Oscuro ? ArcanosColores.Oscuro.Tinta : ArcanosColores.Claro.Tinta;
+        public static readonly Color TintaTenue = Oscuro ? ArcanosColores.Oscuro.TintaTenue : ArcanosColores.Claro.TintaTenue;
+        public static readonly Color Primario = Oscuro ? ArcanosColores.Oscuro.Primario : ArcanosColores.Claro.Primario;
+        public static readonly Color SobrePrimario = Oscuro ? ArcanosColores.Oscuro.SobrePrimario : ArcanosColores.Claro.SobrePrimario;
+        public static readonly Color AcentoTexto = Oscuro ? ArcanosColores.Oscuro.AcentoTexto : ArcanosColores.Claro.AcentoTexto;
+        public static readonly Color ContenedorAcento = Oscuro ? ArcanosColores.Oscuro.ContenedorAcento : ArcanosColores.Claro.ContenedorAcento;
+        public static readonly Color SobreContenedorAcento = Oscuro ? ArcanosColores.Oscuro.SobreContenedorAcento : ArcanosColores.Claro.SobreContenedorAcento;
+        public static readonly Color ContenedorError = Oscuro ? ArcanosColores.Oscuro.ContenedorError : ArcanosColores.Claro.ContenedorError;
+        public static readonly Color SobreContenedorError = Oscuro ? ArcanosColores.Oscuro.SobreContenedorError : ArcanosColores.Claro.SobreContenedorError;
+        public static readonly Color Error = Oscuro ? ArcanosColores.Oscuro.Error : ArcanosColores.Claro.Error;
+        public static readonly Color Exito = Oscuro ? ArcanosColores.Oscuro.Exito : ArcanosColores.Claro.Exito;
+
+        /// <summary>La letra del estilo; si su familia no está instalada (Windows 10 sin Segoe UI Variable ni Cascadia Mono), Segoe UI o Consolas.</summary>
+        public static Font Fuente(ArcanosEstilo estilo)
+        {
+            return Fuente(estilo, estilo);
+        }
+
+        /// <summary>La familia de un estilo con el tamaño y peso de otro (p. ej. el código de emparejar, en mono y grande).</summary>
+        public static Font Fuente(ArcanosEstilo familiaDe, ArcanosEstilo tamanoDe)
+        {
+            var respaldo = familiaDe.Familia.Contains("Mono") ? "Consolas" : "Segoe UI";
+            var familia = Instalada(familiaDe.Familia) ? familiaDe.Familia : respaldo;
+            return new Font(familia, tamanoDe.TamanoPt, tamanoDe.Negrita ? FontStyle.Bold : FontStyle.Regular);
+        }
+
+        static bool Instalada(string familia)
+        {
+            try { using (new FontFamily(familia)) return true; }
+            catch (ArgumentException) { return false; }
+        }
+
+        static bool WindowsOscuro()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    var v = k == null ? null : k.GetValue("AppsUseLightTheme");
+                    return v is int && (int)v == 0;
+                }
+            }
+            catch (Exception) { return false; }
         }
     }
 }

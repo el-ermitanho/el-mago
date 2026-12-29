@@ -30,3 +30,30 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
+  # El mismo compilador (C# 5 de .NET Framework) que usa ElMago.ps1 en el PC.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pruebas del protocolo, el cifrado y el servidor
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /codepage:65001 "/out:$env:RUNNER_TEMP\Pruebas.exe" /r:System.Web.Extensions.dll /r:System.Security.dll /r:System.Core.dll src\Protocolo.cs src\Config.cs src\Qr.cs src\Servidor.cs src\Teclado.cs tests\Pruebas.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location tests
+          & "$env:RUNNER_TEMP\Pruebas.exe"
+          exit $LASTEXITCODE
+      # Con el mismo script que usa el usuario: también detecta un .cs que falte en su lista.
+      - name: Compilar la app con ElMago.ps1
+        run: |
+          .\ElMago.ps1 -Consola -Oculto
+          if (-not (Test-Path "$env:LOCALAPPDATA\ElMago\ElMago.exe")) { throw "No se generó ElMago.exe" }
+          Get-Process -Name ElMago -ErrorAction SilentlyContinue | Stop-Process -Force

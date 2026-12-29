@@ -1,9 +1,9 @@
 [versions]
 # Las mismas versiones de CodeLock y AudioNovel (verificadas en octubre de 2026)
-agp = "9.4.0"
+agp = "9.5.3"
 junit = "4.13.2"
 # Leer QR: Java puro, sin dependencias (ADR 0006)
-zxing = "3.5.3"
+zxing = "3.6.0"
 
 [libraries]
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
